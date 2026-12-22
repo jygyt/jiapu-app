@@ -1,0 +1,30 @@
+name: jiapu
+description: 离线家谱
+publish_to: none
+version: 1.4.0+14
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  collection: ^1.19.0
+  sqflite: ^2.4.1
+  file_picker: 8.3.7
+  lunar: ^1.8.0
+  pdf: ^3.14.0
+  archive: ^4.7.1
+  xml: ^7.2.0
+dev_dependencies:
+  sqflite_common_ffi: 2.3.6
+  sqlite3: ^2.7.5
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+
+
+
+
+

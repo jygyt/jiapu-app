@@ -1,0 +1,302 @@
+import 'package:lunar/lunar.dart';
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+
+import 'book.dart';
+import 'dates.dart';
+import 'tree.dart';
+
+const labels = {
+  'branch': '房支',
+  'alias': '谱名或曾用名',
+  'lunarBirth': '农历出生',
+  'lunarDeath': '农历逝世',
+  'era': '历史纪年原文',
+  'source': '资料来源',
+  'trust': '可信度',
+  'word': '字辈',
+  'rank': '排行',
+  'birth': '出生日期',
+  'death': '逝世日期',
+  'native': '籍贯',
+  'place': '出生地',
+  'home': '居住地',
+  'grave': '安葬地',
+  'bio': '人物生平',
+};
+Widget portrait(String name, String? data, [double radius = 24]) {
+  final image =
+      data == null || data.isEmpty ? null : MemoryImage(base64Decode(data));
+  return CircleAvatar(
+    radius: radius,
+    backgroundColor: const Color(0xffe0ece5),
+    foregroundColor: pine,
+    foregroundImage: image,
+    child: image == null
+        ? name.isEmpty
+            ? const Icon(Icons.person_outline)
+            : Text(name.characters.first)
+        : null,
+  );
+}
+
+String summary(Person p) => [
+      p.info['gender'],
+      p.info['state'],
+      age(p.info, DateTime.now()),
+      p.info['native'],
+    ].whereType<String>().where((e) => e.isNotEmpty && e != '未知').join(' · ');
+
+class ProfileEditor extends StatefulWidget {
+  final Person? person;
+  final String title;
+  final Map<String, String> defaults;
+  final Set<String> branches;
+  const ProfileEditor(this.title, this.person,
+      {super.key, this.defaults = const {}, this.branches = const {}});
+  @override
+  State<ProfileEditor> createState() => _Editor();
+}
+
+class _Editor extends State<ProfileEditor> {
+  late final f = <String, String>{
+    'name': widget.person?.name ?? '',
+    'note': widget.person?.note ?? '',
+    ...widget.defaults,
+    ...?widget.person?.info,
+  };
+  int branchRevision = 0;
+  bool picking = false;
+  void message(String s) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(s)));
+  Future<void> photo() async {
+    setState(() => picking = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      if (result == null) return;
+      final buffer = await ui.ImmutableBuffer.fromUint8List(
+        result.files.single.bytes!,
+      );
+      final desc = await ui.ImageDescriptor.encoded(buffer);
+      final w = desc.width, h = desc.height;
+      final codec = await desc.instantiateCodec(
+        targetWidth: w >= h && w > 256 ? 256 : null,
+        targetHeight: h > w && h > 256 ? 256 : null,
+      );
+      final frame = await codec.getNextFrame();
+      final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      frame.image.dispose();
+      codec.dispose();
+      desc.dispose();
+      buffer.dispose();
+      if (mounted)
+        setState(() => f['avatar'] = base64Encode(data!.buffer.asUint8List()));
+    } catch (_) {
+      if (mounted) message('无法读取头像，请换一张图片');
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  void save() {
+    if (f['name']!.isEmpty) {
+      message('请填写姓名');
+      return;
+    }
+    final result = Map.of(f);
+    if (result['state'] != '已故' &&
+        ((result['death'] ?? '').isNotEmpty ||
+            (result['grave'] ?? '').isNotEmpty)) {
+      message('请先切回已故并核对、清空逝世日期和安葬地，再更改状态');
+      return;
+    }
+    final error = checkDates(result);
+    if (error != null) {
+      message(error);
+      return;
+    }
+    Navigator.pop(context, result);
+  }
+
+  Widget field(String k, String label, {int lines = 1, bool date = false}) =>
+      TextFormField(
+        key: k == 'branch' ? ValueKey(branchRevision) : ValueKey(k),
+        initialValue: f[k],
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : null,
+        onChanged: (s) => setState(() => f[k] = s.trim()),
+        decoration: InputDecoration(
+          labelText: label,
+          helperText: k.startsWith('lunar')
+              ? (lunarHint(f[k] ?? '').isEmpty
+                  ? '数字农历可换算，如 2023-闰2-01；不会覆盖公历'
+                  : lunarHint(f[k]!))
+              : null,
+          helperMaxLines: 2,
+          hintText: date ? '1956 或 1956-08 或 1956-08-16' : null,
+          border: const OutlineInputBorder(),
+          filled: true,
+          fillColor: Colors.white,
+        ),
+      );
+  Widget choice(String k, String label, List<String> values) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final v in values)
+                ChoiceChip(
+                  label: Text(v),
+                  selected: (f[k] ?? '未知') == v,
+                  onSelected: (_) => setState(() => f[k] = v),
+                ),
+            ],
+          ),
+        ],
+      );
+  Widget calendar(String key) {
+    final d = GeneDate.parse(f[key] ?? '');
+    if (d == null || d.parts != 3 || d.first.year < 1901 || d.first.year > 2099)
+      return const SizedBox.shrink();
+    final t = d.first;
+    final lunar = Solar.fromYmd(t.year, t.month, t.day).getLunar();
+    return Text('公历换算 · 农历 ${lunar.toString()}',
+        style: const TextStyle(color: pine));
+  }
+
+  Widget section(String name) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(
+          name,
+          style: const TextStyle(
+            color: pine,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+      );
+  @override
+  Widget build(BuildContext context) {
+    final dead = f['state'] == '已故';
+    final years = age(f, DateTime.now());
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          TextButton(onPressed: picking ? null : save, child: const Text('保存')),
+        ],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  portrait(f['name']!, f['avatar'], 34),
+                  TextButton(
+                    onPressed: picking ? null : photo,
+                    child: Text(
+                      f.containsKey('avatar') ? '更换头像' : '选择头像',
+                    ),
+                  ),
+                  if (f.containsKey('avatar'))
+                    IconButton(
+                      tooltip: '移除头像',
+                      onPressed: () => setState(() => f.remove('avatar')),
+                      icon: const Icon(Icons.close),
+                    ),
+                ],
+              ),
+              section('基本信息'),
+              field('name', '姓名 *'),
+              choice('gender', '性别', ['男', '女', '未知']),
+              Row(
+                children: [
+                  Expanded(child: field('word', '字辈')),
+                  const SizedBox(width: 12),
+                  Expanded(child: field('rank', '排行')),
+                ],
+              ),
+              field('alias', '谱名或曾用名'),
+              field('branch', '房支'),
+              if (widget.branches.isNotEmpty)
+                Wrap(spacing: 6, children: [
+                  for (final branch in widget.branches)
+                    ActionChip(
+                        label: Text(branch),
+                        onPressed: () => setState(() {
+                              branchRevision++;
+                              f['branch'] = branch;
+                            }))
+                ]),
+              section('生卒信息'),
+              choice('state', '生存状态', ['在世', '已故', '未知']),
+              const Text(
+                '公历可只填年或年月，如 1956、1956-08、1956-08-16',
+                style: TextStyle(fontSize: 12, color: pine),
+              ),
+              field('birth', '出生日期', date: true),
+              calendar('birth'),
+              field('lunarBirth', '农历出生原文（可含时辰）'),
+              if (dead) field('death', '逝世日期', date: true),
+              if (dead) ...[calendar('death'), field('lunarDeath', '农历逝世原文')],
+              if (years.isNotEmpty)
+                Text(years, style: const TextStyle(color: seal)),
+              section('地理信息'),
+              for (final k in [
+                'native',
+                'place',
+                'home',
+                if (dead) 'grave',
+              ])
+                field(k, labels[k]!),
+              section('生平与备注'),
+              field('bio', '人物生平', lines: 4),
+              field('note', '备注', lines: 3),
+              field('era', '历史纪年原文'),
+              field('source', '资料来源或卷页'),
+              choice('trust', '可信度', ['已考证', '口述', '待考', '未知']),
+            ]
+                .map(
+                  (e) => Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: e,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String lunarHint(String raw) {
+  final m =
+      RegExp(r'^(\d{4})[-年](闰?)(\d{1,2})[-月](\d{1,2})日?$').firstMatch(raw);
+  if (m == null) return '';
+  final year = int.parse(m[1]!),
+      month = int.parse(m[3]!),
+      day = int.parse(m[4]!);
+  if (year < 1901 || year > 2099) return '已保留原文，换算仅支持 1901 至 2099 年';
+  if (month < 1 || month > 12 || day < 1 || day > 30) return '请核对农历月日';
+  try {
+    final date =
+        Lunar.fromYmd(year, m[2] == '闰' ? -month : month, day).getSolar();
+    return '对应公历 ${date.toYmd()}';
+  } catch (_) {
+    return '请核对农历日期与闰月';
+  }
+}

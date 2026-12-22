@@ -1,0 +1,243 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'book.dart';
+
+import 'package:collection/collection.dart';
+
+class LocalStore {
+  final Database db;
+  LocalStore(this.db);
+  String? previous;
+  static Future<LocalStore> open([String path = 'jiapu.db']) async {
+    final db = await openDatabase(
+      path,
+      version: 3,
+      onOpen: extra,
+      onCreate: (tx, _) => schema(tx),
+      onUpgrade: (tx, old, next) async {
+        if (old == 2) {
+          await tx.execute(
+            "ALTER TABLE genealogy ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'",
+          );
+          return;
+        }
+        final rows = await tx.query('library', orderBy: 'id');
+        final oldData = rows.isEmpty
+            ? Library()
+            : Library.parse(rows.map((r) => r['body'] as String).join());
+        await schema(tx);
+        await write(tx, oldData.encode(), null);
+        final migrated = await read(tx);
+        if (!const DeepCollectionEquality().equals(
+          jsonDecode(migrated.encode()),
+          jsonDecode(oldData.encode()),
+        )) throw StateError('迁移校验失败');
+        await tx.execute('DROP TABLE library');
+      },
+    );
+    return LocalStore(db);
+  }
+
+  static Future<void> schema(DatabaseExecutor tx) async {
+    await extra(tx);
+    await tx.execute(
+      'CREATE TABLE genealogy(id INTEGER PRIMARY KEY,title TEXT NOT NULL,meta TEXT NOT NULL)',
+    );
+    await tx.execute(
+      'CREATE TABLE person(book INTEGER,id TEXT,position INTEGER,name TEXT,level INTEGER,note TEXT,info TEXT,deleted INTEGER,PRIMARY KEY(book,id))',
+    );
+    await tx.execute(
+      'CREATE TABLE relation(book INTEGER,position INTEGER,src TEXT,dst TEXT,kind INTEGER,PRIMARY KEY(book,position))',
+    );
+    await tx.execute(
+      'CREATE TABLE avatar(book INTEGER,id TEXT,data TEXT,PRIMARY KEY(book,id))',
+    );
+  }
+
+  static Future<Library> read(DatabaseExecutor tx) async {
+    final books = <Map<String, dynamic>>[];
+    for (final g in await tx.query('genealogy', orderBy: 'id')) {
+      final args = [g['id']];
+      final people = <Map<String, dynamic>>[],
+          trash = <String>[],
+          links = <List>[];
+      final images = {
+        for (final r in await tx.query(
+          'avatar',
+          where: 'book=?',
+          whereArgs: args,
+        ))
+          r['id']: r['data'],
+      };
+      for (final r in await tx.query(
+        'person',
+        where: 'book=?',
+        whereArgs: args,
+        orderBy: 'position',
+      )) {
+        final info = jsonDecode(r['info'] as String);
+        if (images.containsKey(r['id'])) info['avatar'] = images[r['id']];
+        people.add({
+          'name': r['name'],
+          'level': r['level'],
+          'note': r['note'],
+          'id': r['id'],
+          'info': info,
+        });
+        if (r['deleted'] == 1) trash.add(r['id'] as String);
+      }
+      for (final r in await tx.query(
+        'relation',
+        where: 'book=?',
+        whereArgs: args,
+        orderBy: 'position',
+      )) {
+        links.add([r['src'], r['dst'], r['kind']]);
+      }
+      books.add({
+        'title': g['title'],
+        'meta': jsonDecode(g['meta'] == ''
+            ? (await tx.query('supplement',
+                    where: 'book=?', whereArgs: args, orderBy: 'part'))
+                .map((r) => r['body'] as String)
+                .join()
+            : g['meta'] as String),
+        'people': people,
+        'trash': trash,
+        'links': links,
+      });
+    }
+    return Library.parse(jsonEncode({'version': 3, 'books': books}));
+  }
+
+  Future<Library> load() async {
+    final lib = await read(db);
+    previous = lib.encode();
+    return lib;
+  }
+
+  static Future<void> extra(DatabaseExecutor tx) async {
+    await tx.execute(
+        'CREATE TABLE IF NOT EXISTS revision(stamp INTEGER, part INTEGER,body TEXT,PRIMARY KEY(stamp,part))');
+    await tx.execute(
+        'CREATE TABLE IF NOT EXISTS supplement(book INTEGER,part INTEGER,body TEXT,PRIMARY KEY(book,part))');
+  }
+
+  Future<List<int>> history() async => [
+        for (final row in await db.rawQuery(
+            'SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC'))
+          row['stamp'] as int
+      ];
+  Future<Library> snapshot(int stamp) async {
+    final rows = await db.query('revision',
+        where: 'stamp=?', whereArgs: [stamp], orderBy: 'part');
+    return Library.parse(rows.map((r) => r['body'] as String).join());
+  }
+
+  Future<void> save(String data) async {
+    await db.transaction((tx) async {
+      final old = previous;
+      if (old != null && old != data && jsonDecode(old)['books'].isNotEmpty) {
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        final batch = tx.batch();
+        for (int i = 0; i < old.length;) {
+          final end = chunkEnd(old, i);
+          batch.insert('revision',
+              {'stamp': stamp, 'part': i, 'body': old.substring(i, end)});
+          i = end;
+        }
+        batch.execute(
+            'DELETE FROM revision WHERE stamp NOT IN (SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC LIMIT 8)');
+        await batch.commit(noResult: true);
+      }
+      await write(tx, data, old);
+    });
+    previous = data;
+  }
+
+  // Books are append-only. Person IDs are scoped to a book, including imported copies.
+  static Future<void> write(
+    DatabaseExecutor tx,
+    String data,
+    String? last,
+  ) async {
+    final books = jsonDecode(data)['books'] as List;
+    final old = last == null ? [] : jsonDecode(last)['books'] as List;
+    final batch = tx.batch();
+    for (final (i, b) in books.indexed) {
+      final before = i < old.length ? old[i] : null;
+      final meta = jsonEncode(b['meta']);
+      if (before == null ||
+          before['title'] != b['title'] ||
+          jsonEncode(before['meta']) != meta) {
+        final split = meta.length > 131072;
+        batch.insert('genealogy',
+            {'id': i, 'title': b['title'], 'meta': split ? '' : meta},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        batch.delete('supplement', where: 'book=?', whereArgs: [i]);
+        if (split) {
+          for (int pos = 0; pos < meta.length;) {
+            final end = chunkEnd(meta, pos);
+            batch.insert('supplement',
+                {'book': i, 'part': pos, 'body': meta.substring(pos, end)});
+            pos = end;
+          }
+        }
+      }
+      final deleted = Set.from(b['trash']);
+      final prior = Set.from(before?['trash'] ?? []);
+      final rows = b['people'] as List;
+      for (final (j, p) in rows.indexed) {
+        final id = p['id'];
+        final prev = before != null && j < before['people'].length
+            ? before['people'][j]
+            : null;
+        if (prev != null &&
+            deleted.contains(id) == prior.contains(id) &&
+            jsonEncode(prev) == jsonEncode(p)) continue;
+        final info = Map<String, dynamic>.from(p['info']);
+        final photo = info.remove('avatar');
+        batch.insert(
+            'person',
+            {
+              'book': i,
+              'id': id,
+              'position': j,
+              'name': p['name'],
+              'level': p['level'],
+              'note': p['note'],
+              'info': jsonEncode(info),
+              'deleted': deleted.contains(id) ? 1 : 0,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        if (photo != null) {
+          batch.insert(
+              'avatar',
+              {
+                'book': i,
+                'id': id,
+                'data': photo,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace);
+        } else {
+          batch.delete('avatar', where: 'book=? AND id=?', whereArgs: [i, id]);
+        }
+      }
+      if (jsonEncode(before?['links']) != jsonEncode(b['links'])) {
+        batch.delete('relation', where: 'book=?', whereArgs: [i]);
+        for (final (j, e) in (b['links'] as List).indexed) {
+          batch.insert('relation', {
+            'book': i,
+            'position': j,
+            'src': e[0],
+            'dst': e[1],
+            'kind': e[2],
+          });
+        }
+      }
+    }
+    await batch.commit(noResult: true);
+  }
+}

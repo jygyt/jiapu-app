@@ -1,0 +1,370 @@
+part of 'main.dart';
+
+extension Workbench on _HomeState {
+  Future<void> task(Future<void> Function() action) async {
+    try {
+      await action();
+    } on FormatException catch (e) {
+      toast(e.message);
+    } catch (e) {
+      toast('操作未完成，请核对文件与可用空间');
+    }
+  }
+
+  Future<void> publish() async {
+    final b = book!;
+    final mode = await options(
+        '导出中心', ['族谱长图 PNG', '世系册 PDF', '传统竖排 PDF', '成员表 Excel', '本谱备份 JSON']);
+    if (mode == null) return;
+    final backup = mode.endsWith('JSON');
+    final format = backup
+        ? 'json'
+        : mode.endsWith('Excel')
+            ? 'xlsx'
+            : mode.endsWith('PDF')
+                ? 'pdf'
+                : 'png';
+    var data = b;
+    bool hide = true;
+    if (!backup) {
+      if (b.people.isEmpty) {
+        toast('请先添加成员');
+        return;
+      }
+      if (b.branches.isNotEmpty) {
+        final branches = b.branches.toList();
+        final scope =
+            await options('导出范围', ['全部成员', for (final n in branches) '仅 $n']);
+        if (scope == null) return;
+        if (scope != '全部成员') {
+          data = cloneBook(b);
+          final offset = b.offset;
+          data.people
+              .removeWhere((p) => p.info['branch'] != scope.substring(2));
+          if (data.people.isEmpty) {
+            toast('该房支暂无成员');
+            return;
+          }
+          data.meta['offset'] = '$offset';
+          final ids = data.people.map((e) => e.id).toSet();
+          data.links
+              .removeWhere((e) => !ids.contains(e.$1) || !ids.contains(e.$2));
+        }
+      }
+      final privacy = await options('隐私选项', ['隐藏在世及状态未知者资料', '包含个人资料']);
+      if (privacy == null) return;
+      hide = privacy.startsWith('隐藏');
+    }
+    if (!await confirm(backup
+        ? '导出本谱全部明文资料，含照片与回收站，请妥善保存。'
+        : '将导出 ${data.people.length} 人。即使隐藏资料，亲属连线和其他人的传记中仍可能包含个人信息。')) return;
+    await working('正在生成文件', () async {
+      final pub = Publication(data, hide: hide);
+      final bytes = switch (format) {
+        'json' => Uint8List.fromList(
+            utf8.encode((Library()..books.add(data)).encode())),
+        'xlsx' => pub.excel(),
+        'png' => await pub.png(),
+        _ => await pub.document(mode.startsWith('传统'))
+      };
+      final path = await FilePicker.platform.saveFile(
+          fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.$format',
+          bytes: bytes);
+      if (path != null) toast('已保存 $mode');
+    });
+  }
+
+  Future<void> working(String title, Future<void> Function() run) async {
+    final nav = Navigator.of(context);
+    final route = DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+                content: Row(children: [
+              const CircularProgressIndicator(),
+              const SizedBox(width: 20),
+              Expanded(child: Text(title))
+            ]))));
+    nav.push(route);
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await run();
+    } finally {
+      if (route.isActive) nav.removeRoute(route);
+    }
+  }
+
+  Future<void> revisions() async {
+    final store = widget.store;
+    if (store == null) return;
+    final stamps = await store.history();
+    if (stamps.isEmpty) {
+      toast('暂无历史版本，修改前会自动保留最近 8 次记录');
+      return;
+    }
+    final names = [
+      for (final (i, s) in stamps.indexed)
+        '${i + 1} · ${DateTime.fromMicrosecondsSinceEpoch(s).toString().split(".").first}'
+    ];
+    final pick = await options('本机历史 · 选择修改前的版本', names);
+    if (pick == null) return;
+    final snap = await store.snapshot(stamps[names.indexOf(pick)]);
+    final books = [
+      for (final (i, b) in snap.books.indexed)
+        '${i + 1} · ${b.title}（${b.people.length} 人）'
+    ];
+    if (books.isEmpty) return;
+    final choice = await options('选择恢复为副本的族谱', books);
+    if (choice == null) return;
+    final b = snap.books[books.indexOf(choice)];
+    b.title += '（恢复）';
+    await appendBook(b);
+  }
+
+  Future<void> appendBook(Book b) async {
+    await commit(() {
+      index = lib.books.length;
+      lib.books.add(b);
+      selected = null;
+      tab = 0;
+    });
+  }
+
+  Future<void> merge() async {
+    final target = book!;
+    final file = await FilePicker.platform.pickFiles(withData: true);
+    if (file == null) return;
+    final source = Library.parse(utf8.decode(file.files.single.bytes!));
+    final names = [
+      for (final (i, b) in source.books.indexed)
+        '${i + 1} · ${b.title}（${b.people.length} 人）'
+    ];
+    if (names.isEmpty) throw const FormatException('备份中没有族谱');
+    final choice = await options('选择来源族谱', names);
+    if (choice == null) return;
+    final other = source.books[names.indexOf(choice)];
+    final mode = await options('对齐方式', ['按相同人物编号合并', '手动指定一位共同成员']);
+    if (mode == null) return;
+    Person? local, remote;
+    if (mode.startsWith('手动')) {
+      local = await choose('当前谱中的共同成员', target.people);
+      if (local == null) return;
+      remote = await choose('来源谱中对应的同一人', other.people);
+      if (remote == null) return;
+    } else {
+      final remoteIds = {for (final p in other.people) p.id: p};
+      local =
+          target.people.where((p) => remoteIds.containsKey(p.id)).firstOrNull;
+      remote = remoteIds[local?.id];
+      if (local == null &&
+          target.people.isNotEmpty &&
+          !await confirm('没有相同人物编号，将按世代追加独立分支。重名者不会自动合并。')) return;
+    }
+    final plan = MergePlan(target, other, local: local, remote: remote);
+    if (plan.blocked.isNotEmpty) {
+      await confirm('暂不能合并，请先解决以下问题\n${plan.blocked.take(8).join("\n")}');
+      return;
+    }
+    final selectedKeys = <String>{};
+    final accept = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (c) => StatefulBuilder(
+                builder: (c, update) => Scaffold(
+                    appBar: AppBar(title: const Text('核对合并'), actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: const Text('预览'))
+                    ]),
+                    body:
+                        ListView(padding: const EdgeInsets.all(16), children: [
+                      Text(
+                          '新增 ${plan.fresh.length} 人 · 匹配 ${plan.matches.length} 人 · ${plan.conflicts.length} 处差异',
+                          style: ink),
+                      const Text(
+                          '仅合并人物、头像和亲属关系。保留本谱文化资料、房支配置和本人标记。空白字段自动补充，勾选下列字段才会改用来源值。原谱保留。'),
+                      for (final x in plan.fresh)
+                        ListTile(
+                            leading: const Icon(Icons.person_add_alt),
+                            title: Text(x.name),
+                            subtitle: Text(
+                                target.people.any((p) => p.name == x.name)
+                                    ? '存在同名成员，请确认是否同一人'
+                                    : '新增')),
+                      for (final key in plan.conflicts)
+                        Builder(builder: (_) {
+                          final id = key.substring(0, key.lastIndexOf(':')),
+                              k = key.split(':').last;
+                          final a = plan.matches[id]!, b = plan.incoming[id]!;
+                          return CheckboxListTile(
+                              value: selectedKeys.contains(key),
+                              title: Text('${a.name} · ${labels[k] ?? const {
+                                    "name": "姓名",
+                                    "note": "备注",
+                                    "avatar": "头像",
+                                    "gender": "性别",
+                                    "state": "状态"
+                                  }[k] ?? k}'),
+                              subtitle: k == 'avatar'
+                                  ? Row(children: [
+                                      portrait(a.name, a.info[k]),
+                                      const Icon(Icons.arrow_right),
+                                      portrait(b.name, b.info[k])
+                                    ])
+                                  : Text(
+                                      '本地：${MergePlan.value(a, k)}\n来源：${MergePlan.value(b, k)}'),
+                              onChanged: (v) => update(() {
+                                    if (v == true) {
+                                      selectedKeys.add(key);
+                                    } else {
+                                      selectedKeys.remove(key);
+                                    }
+                                  }));
+                        })
+                    ])))));
+    if (accept != true) return;
+    final skipped = <String>[];
+    final copy = plan.build(selectedKeys, skipped)..title += '（合并）';
+    if (!await confirm(
+        '合并副本共 ${copy.people.length} 人、${copy.links.length} 条关系。跳过 ${skipped.length} 条冲突关系。\n${skipped.take(6).join("\n")}\n确认新增副本？'))
+      return;
+    await appendBook(copy);
+  }
+
+  Future<Uint8List?> photoBytes(int limit) async {
+    final result = await FilePicker.platform
+        .pickFiles(type: FileType.image, withData: true);
+    if (result == null) return null;
+    final buffer =
+        await ui.ImmutableBuffer.fromUint8List(result.files.single.bytes!);
+    final desc = await ui.ImageDescriptor.encoded(buffer);
+    final w = desc.width, h = desc.height;
+    final codec = await desc.instantiateCodec(
+        targetWidth: w >= h && w > limit ? limit : null,
+        targetHeight: h > w && h > limit ? limit : null);
+    final frame = await codec.getNextFrame();
+    final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    frame.image.dispose();
+    codec.dispose();
+    desc.dispose();
+    buffer.dispose();
+    return data?.buffer.asUint8List();
+  }
+
+  Future<void> scan() async {
+    final bytes = await photoBytes(2500);
+    if (bytes == null) return;
+    String? text;
+    await working('正在本机识别中文', () async {
+      text = await const MethodChannel('jiapu/ocr')
+          .invokeMethod<String>('recognize', bytes);
+    });
+    if ((text ?? '').trim().isEmpty) {
+      toast('未识别出文字，请裁剪清晰的单页后重试');
+      return;
+    }
+    final action = await options('核对识别结果', ['整理为成员名单', '保存为历史文献']);
+    if (action == null) return;
+    if (action.startsWith('整理')) {
+      await batchPeople(scan: prepareScan(text!));
+    } else {
+      await culture('历史文献', seed: text);
+    }
+  }
+
+  Future<void> culture(String kind, {String? seed}) async {
+    final b = book!;
+    final key = 'archive:$kind';
+    final items = records(b, key);
+    final album = kind == '家族相册';
+    if (kind == '大事记')
+      items.sort((a, b) => (a['date'] ?? '').compareTo(b['date'] ?? ''));
+    int? i;
+    if (seed == null) {
+      i = await Navigator.push<int>(
+          context,
+          MaterialPageRoute(
+              builder: (c) => Scaffold(
+                  appBar: AppBar(title: Text(kind), actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c, -1),
+                        child: const Text('新增'))
+                  ]),
+                  body: items.isEmpty
+                      ? Center(child: Text('点击右上角新增$kind'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: items.length,
+                          itemBuilder: (_, j) {
+                            final x = items[j];
+                            return Card(
+                                color: Colors.white,
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (x['image'] != null)
+                                        Image.memory(base64Decode(x['image']!),
+                                            height: 200, fit: BoxFit.contain),
+                                      ListTile(
+                                          title: Text(x['title']!, style: ink),
+                                          subtitle: Text([
+                                            x['date'],
+                                            x['source']
+                                          ]
+                                              .whereType<String>()
+                                              .where((v) => v.isNotEmpty)
+                                              .join(' · ')),
+                                          trailing:
+                                              const Icon(Icons.edit_outlined),
+                                          onTap: () => Navigator.pop(c, j)),
+                                      Padding(
+                                          padding: const EdgeInsets.all(16),
+                                          child:
+                                              SelectableText(x['text'] ?? ''))
+                                    ]));
+                          }))));
+      if (i == null) return;
+    }
+    final j = i ?? -1;
+    final init =
+        j < 0 ? <String, String>{if (seed != null) 'text': seed} : items[j];
+    if (j >= 0) {
+      final op = await options(init['title']!, ['编辑', if (album) '更换照片', '删除']);
+      if (op == null) return;
+      if (op == '删除') {
+        if (await confirm('删除这条记录？')) {
+          items.removeAt(j);
+          await commit(() => b.meta[key] = jsonEncode(items));
+        }
+        return;
+      }
+      if (op == '更换照片') init.remove('image');
+    }
+    if (album && init['image'] == null) {
+      final bytes = await photoBytes(1400);
+      if (bytes == null) return;
+      init['image'] = base64Encode(bytes);
+    }
+    final entry = await form(
+        kind,
+        {
+          'title': '标题 *',
+          'date': '日期或年代',
+          'source': '出处、地点或人物',
+          'text': '正文及说明'
+        },
+        initial: init,
+        multi: {'text'},
+        help: seed == null ? null : '文字来自本机识别，请对照原件校正。');
+    if (entry == null) return;
+    if (j < 0) {
+      items.add(entry);
+    } else {
+      items[j] = entry;
+    }
+    await commit(() => b.meta[key] = jsonEncode(items));
+  }
+}
