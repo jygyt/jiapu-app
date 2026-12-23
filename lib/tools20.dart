@@ -124,12 +124,30 @@ extension Tools20 on _HomeState {
         await choose(spouse ? '选择配偶' : '选择${p.name}的非生亲家长', candidates);
     if (other == null) return;
     final key = spouse ? '婚姻 · ${other.id}' : '$op · ${other.id}';
+    final reverse='${spouse ? "婚姻" : "$op 子女"} · ${p.id}';
+    if(p.info.containsKey(key)){
+      final action=await options(p.info[key]!,['重新填写','移除此记录']);
+      if(action==null)return;
+      if(action=='移除此记录'){
+        if(await confirm('从双方档案移除这条补充记录？原有谱图连线保留。'))await commit((){
+          p.info.remove(key);other.info.remove(reverse);
+          if(spouse){p.info.remove('marriage:${other.id}');other.info.remove('marriage:${p.id}');}
+        });
+        return;
+      }
+    }
+    if(!spouse && (b.links.contains((other.id,p.id,1))||['收养','过继','继亲'].any((s)=>s!=op && p.info.containsKey('$s · ${other.id}')))){
+      toast('已有其他亲子关系，请先核对');return;
+    }
+    final status=spouse?await options('婚姻状态',['已婚','离异','丧偶','待考']):op;
+    if(status==null)return;
     final data = await form(
-        op, {'status': '状态或称谓 *', 'date': '起止日期', 'note': '说明与子女'},
-        help: '单独记录，保留原有亲子关系。', initial: {'status': spouse ? '已婚' : op});
+        op, {'date': '起止日期', 'note': '说明与子女'},
+        help: '$status · 参与关系查询，保留原有谱图。', initial: {'status':status});
     if (data == null) return;
     final value = data.values.where((s) => s.isNotEmpty).join(' · ');
     await commit(() {
+      if(spouse){p.info['marriage:${other.id}']=status;other.info['marriage:${p.id}']=status;}
       p.info[key] = '${other.name} · $value';
       other.info['${spouse ? "婚姻" : "$op 子女"} · ${p.id}'] =
           '${p.name} · $value';

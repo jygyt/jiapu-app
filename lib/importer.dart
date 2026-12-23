@@ -108,6 +108,15 @@ Book consolidate(Book source, Person keep, Person duplicate) {
     b.people.add(copy);
     ids[p.id] = copy;
   }
+  for(final p in b.people){
+    for(final k in p.info.keys.toList()){
+      if(k.endsWith(' · ${duplicate.id}')||k=='marriage:${duplicate.id}'){
+        final next=k.replaceFirst(duplicate.id,keep.id);
+        if(p==ids[keep.id] || p.info.containsKey(next))throw const FormatException('家庭档案冲突，请先核对');
+        p.info[next]=p.info.remove(k)!;
+      }
+    }
+  }
   final primary = ids[keep.id]!;
   ids[duplicate.id] = primary;
   for (final e in duplicate.info.entries) {
