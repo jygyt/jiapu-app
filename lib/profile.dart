@@ -83,14 +83,27 @@ class _Editor extends State<ProfileEditor> {
     ...widget.defaults,
     ...?widget.person?.info,
     ...?widget.draft,
-  };
+  }
+    ..remove('_noAvatar')
+    ..removeWhere((k, v) => k == 'avatar' && widget.draft?['_noAvatar'] == '1');
   int branchRevision = 0;
   bool picking = false;
   late bool dirty = widget.draft != null;
   bool again = false;
   void changed() {
     dirty = true;
-    widget.onDraft?.call(Map.of(f));
+    widget.onDraft?.call({
+      for (final k in [
+        'name',
+        'note',
+        'gender',
+        'state',
+        'avatar',
+        ...labels.keys
+      ])
+        if (f.containsKey(k)) k: f[k]!,
+      if (!f.containsKey('avatar')) '_noAvatar': '1'
+    });
   }
 
   void message(String s) => ScaffoldMessenger.of(context)

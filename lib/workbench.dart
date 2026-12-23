@@ -336,13 +336,48 @@ extension Workbench on _HomeState {
                                         CrossAxisAlignment.stretch,
                                     children: [
                                       if (x['image'] != null)
-                                        Image.memory(base64Decode(x['image']!),
-                                            height: 200, fit: BoxFit.contain),
+                                        InkWell(
+                                            onTap: () => Navigator.push(
+                                                c,
+                                                MaterialPageRoute(
+                                                    builder: (m) => Scaffold(
+                                                        backgroundColor:
+                                                            Colors.black,
+                                                        appBar: AppBar(
+                                                            title: Text(
+                                                                x['title']!)),
+                                                        body: Center(
+                                                            child: InteractiveViewer(
+                                                                maxScale: 6,
+                                                                child: Image.memory(
+                                                                    base64Decode(
+                                                                        x['image']!))))))),
+                                            child: Image.memory(base64Decode(x['image']!), height: 200, fit: BoxFit.contain, cacheHeight: 500)),
+                                      if ((x['location'] ?? '').isNotEmpty)
+                                        ListTile(
+                                            title: Text(x['location']!),
+                                            trailing: Platform.isAndroid
+                                                ? const Icon(Icons.map_outlined)
+                                                : null,
+                                            onTap: !Platform.isAndroid
+                                                ? null
+                                                : () async {
+                                                    if (await confirm(
+                                                            '将坐标 ${x["location"]} 传给手机地图应用？') &&
+                                                        await device.invokeMethod<
+                                                                    bool>(
+                                                                'geo',
+                                                                x[
+                                                                    'location']) !=
+                                                            true)
+                                                      toast('未找到可用的地图应用');
+                                                  }),
                                       ListTile(
                                           title: Text(x['title']!, style: ink),
                                           subtitle: Text([
                                             x['date'],
-                                            x['source']
+                                            x['source'],
+                                            x['subjects']
                                           ]
                                               .whereType<String>()
                                               .where((v) => v.isNotEmpty)
@@ -362,7 +397,8 @@ extension Workbench on _HomeState {
     final init =
         j < 0 ? <String, String>{if (seed != null) 'text': seed} : items[j];
     if (j >= 0) {
-      final op = await options(init['title']!, ['编辑', if (album) '更换照片', '删除']);
+      final op = await options(
+          init['title']!, ['编辑', if (album || kind == '墓葬档案') '更换照片', '删除']);
       if (op == null) return;
       if (op == '删除') {
         if (await confirm('删除这条记录？')) {
@@ -371,7 +407,16 @@ extension Workbench on _HomeState {
         }
         return;
       }
-      if (op == '更换照片') init.remove('image');
+      if (op == '更换照片') {
+        final bytes = await photoBytes(1400);
+        if (bytes == null) return;
+        init['image'] = base64Encode(bytes);
+      }
+    }
+    if (kind == '墓葬档案' && init['image'] == null && await confirm('要附上墓碑照片吗？')) {
+      final bytes = await photoBytes(1400);
+      if (bytes == null) return;
+      init['image'] = base64Encode(bytes);
     }
     if (album && init['image'] == null) {
       final bytes = await photoBytes(1400);
@@ -384,10 +429,14 @@ extension Workbench on _HomeState {
           'title': '标题 *',
           'date': '日期或年代',
           'source': '出处、地点或人物',
+          if (album) 'subjects': '照片人物（按从左到右顺序）',
+          if (kind == '墓葬档案') 'location': '纬度,经度（如 30.25,120.16）',
           'text': '正文及说明'
         },
         initial: init,
         multi: {'text'},
+        validate: (v) =>
+            validCoordinates(v['location'] ?? '') ? null : '请填写有效纬度和经度，用英文逗号分隔',
         help: seed == null ? null : '文字来自本机识别，请对照原件校正。');
     if (entry == null) return;
     if (j < 0) {

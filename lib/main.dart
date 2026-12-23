@@ -38,6 +38,7 @@ Future<void> main() async {
     final loaded = await store.load();
     largeText.value = loaded.books.firstOrNull?.meta['large'] == '1';
     runApp(App(loaded, store.save, store: store));
+    refreshReminders(loaded);
   } catch (e) {
     runApp(MaterialApp(home: Recovery(main)));
   }
@@ -112,6 +113,7 @@ class _HomeState extends State<Home> {
         query = '';
       });
       await widget.save(lib.encode());
+      refreshReminders(lib);
       largeText.value = book?.meta['large'] == '1';
     } catch (_) {
       lib = Library.parse(before);
@@ -283,7 +285,13 @@ class _HomeState extends State<Home> {
       }
       final store = widget.store;
       final key = jsonEncode([index, person?.id, base?.id, delta]);
-      final saved = await store?.draft(key);
+      Map<String, String>? saved;
+      try {
+        saved = await store?.draft(key);
+      } catch (_) {
+        toast('草稿无法读取，已保留原草稿');
+        return;
+      }
       if (!mounted) return;
       Map<String, String>? draft;
       if (saved != null) {

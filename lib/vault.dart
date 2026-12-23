@@ -64,13 +64,14 @@ class MediaFiles {
         await handle(p['info'], 'avatar');
       }
       final meta = b['meta'];
-      const key = 'archive:家族相册';
-      if (meta[key] != null) {
-        final photos = jsonDecode(meta[key]);
-        for (final x in photos) {
-          await handle(x, 'image');
+      for (final key in ['archive:家族相册', 'archive:墓葬档案']) {
+        if (meta[key] != null) {
+          final photos = jsonDecode(meta[key]);
+          for (final x in photos) {
+            await handle(x, 'image');
+          }
+          meta[key] = jsonEncode(photos);
         }
-        meta[key] = jsonEncode(photos);
       }
     }
     return jsonEncode(raw);

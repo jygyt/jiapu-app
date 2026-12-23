@@ -12,6 +12,14 @@ class MainActivity : FlutterActivity() {
     private val prefs by lazy { getSharedPreferences("local", MODE_PRIVATE) }
     private var shield: android.app.Dialog? = null
     private var pending: MethodChannel.Result? = null
+    private var notifications:MethodChannel.Result?=null
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+        if(requestCode!=5288){super.onRequestPermissionsResult(requestCode,permissions,grantResults);return}
+        val granted=grantResults.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED
+        prefs.edit().putBoolean("notify",granted).apply()
+        notifications?.success(granted)
+        notifications=null
+    }
     private var verifying = false
     private val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
     private fun shieldBook() {
@@ -74,6 +82,28 @@ class MainActivity : FlutterActivity() {
         if(prefs.getBoolean("lock",false)) window.addFlags(secureFlag)
         MethodChannel(engine.dartExecutor.binaryMessenger,"jiapu/device").setMethodCallHandler { call,reply ->
             when(call.method){
+                "geo" -> {
+                    try {
+                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("geo:0,0?q="+android.net.Uri.encode(call.arguments.toString()))))
+                        reply.success(true)
+                    }catch(_:Exception){reply.success(false)}
+                }
+                "notifications" -> reply.success(prefs.getBoolean("notify",false))
+                "schedule" -> {
+                    if(prefs.getBoolean("notify",false)) Memorial.schedule(this,(call.arguments as List<*>).map{(it as Number).toLong()})
+                    reply.success(true)
+                }
+                "enable" -> {
+                    val enabled=call.arguments==true
+                    if(enabled && android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+                        notifications=reply
+                        requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),5288)
+                    }else{
+                        prefs.edit().putBoolean("notify",enabled).apply()
+                        if(!enabled) Memorial.schedule(this,emptyList())
+                        reply.success(enabled)
+                    }
+                }
                 "locked" -> reply.success(prefs.getBoolean("lock",false))
                 "toggle" -> if(verifying) reply.success(false) else { pending=reply; verify() }
                 else -> reply.notImplemented()

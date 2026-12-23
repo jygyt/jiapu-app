@@ -2,6 +2,14 @@ import 'dart:convert';
 import 'book.dart';
 import 'dates.dart';
 
+bool validCoordinates(String text) {
+  if (text.trim().isEmpty) return true;
+  final parts = text.split(',');
+  if (parts.length != 2) return false;
+  final lat = double.tryParse(parts.first), lon = double.tryParse(parts.last);
+  return lat != null && lon != null && lat.abs() <= 90 && lon.abs() <= 180;
+}
+
 List<(Person, String)> issues(Book b) {
   final result = <(Person, String)>[];
   final names = <String, List<Person>>{};

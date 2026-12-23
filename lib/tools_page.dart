@@ -22,6 +22,11 @@ extension ToolsPage on _HomeState {
   Widget heritage(Book b) =>
       ListView(padding: const EdgeInsets.all(16), children: [
         panel('家族文化', [
+          if (Platform.isAndroid)
+            ListTile(
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('纪念日通知'),
+                onTap: () => task(notifications)),
           ListTile(
               leading: const Icon(Icons.event_outlined),
               title: const Text('近期纪念日'),

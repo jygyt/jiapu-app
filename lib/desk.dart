@@ -2,7 +2,50 @@ part of 'main.dart';
 
 const device = MethodChannel('jiapu/device');
 
+List<int> reminderTimes(Library library, DateTime now) {
+  final days = <int>{};
+  for (final b in library.books) {
+    for (final e in events(b, now)) {
+      final d = DateTime(e.day.year, e.day.month, e.day.day, 9);
+      if (d.isAfter(now)) days.add(d.millisecondsSinceEpoch);
+    }
+  }
+  return days.toList()..sort();
+}
+
+Future<bool> refreshReminders(Library library) async {
+  if (!Platform.isAndroid) return false;
+  try {
+    if (await device.invokeMethod<bool>('notifications') != true) return false;
+    return await device.invokeMethod<bool>(
+            'schedule', reminderTimes(library, DateTime.now())) ==
+        true;
+  } catch (_) {
+    return false;
+  }
+}
+
 extension Desk on _HomeState {
+  Future<void> notifications() async {
+    final on = await device.invokeMethod<bool>('notifications') == true;
+    final op = await options('纪念日通知 · ${on ? "已开启" : "未开启"}',
+        [if (on) '关闭提醒', on ? '刷新提醒' : '开启提醒']);
+    if (op == null) return;
+    if (op == '关闭提醒') {
+      await device.invokeMethod<bool>('enable', false);
+      toast('已关闭提醒');
+      return;
+    }
+    if (!await confirm(
+        '为全部族谱安排未来 30 天的本地提醒，上午 9 点左右通知，不显示姓名。打开应用或保存时更新，系统节电设置可能延迟提醒。'))
+      return;
+    if (await device.invokeMethod<bool>('enable', true) != true) {
+      toast('未获得通知权限');
+      return;
+    }
+    toast(await refreshReminders(lib) ? '已更新提醒，请确保系统允许通知' : '安排失败，请检查系统设置');
+  }
+
   Widget dashboard(Book b) {
     if (b.people.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -28,6 +71,7 @@ extension Desk on _HomeState {
 
   Future<void> worklist() async {
     final b = book!;
+    final offset = b.offset;
     final groups = <String, List<(Person, String)>>{};
     void add(String key, Person p, String issue) =>
         (groups[key] ??= []).add((p, issue));
@@ -81,7 +125,7 @@ extension Desk on _HomeState {
                                             final (p, s) = e.value[i];
                                             return ListTile(
                                                 title: Text(
-                                                    '${p.name} · 第 ${p.level + b.offset} 世'),
+                                                    '${p.name} · 第 ${p.level + offset} 世'),
                                                 subtitle: Text(s),
                                                 onTap: () =>
                                                     Navigator.pop(m, p));
