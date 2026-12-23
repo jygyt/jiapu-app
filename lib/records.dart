@@ -5,7 +5,9 @@ import 'dates.dart';
 List<(Person, String)> issues(Book b) {
   final result = <(Person, String)>[];
   final names = <String, List<Person>>{};
+  final care = b.careLinks(report: (p, msg) => result.add((p, msg)));
   final linked = {
+    for (final e in care) ...[e.parent.id, e.child.id],
     for (final e in b.links) ...[e.$1, e.$2]
   };
   final ids = {for (final p in b.people) p.id: p};

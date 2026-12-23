@@ -143,13 +143,17 @@ class Publication {
         min(12000 / size.longestSide,
             sqrt(14000000 / (size.width * size.height))));
     if (scale < .85) throw const FormatException('全图过大，请先选择房支导出');
+    final care = hide ? <CareLink>[] : book.careLinks();
     return raster(size, scale, (c) {
       text(c, book.title, 20, 18, 25, size.width - 40, center: true);
       text(c, '${people.length} 人   ·   亲子实线   配偶虚线', 20, 55, 13,
           size.width - 40,
           center: true, color: seal);
+      if (care.isNotEmpty)
+        text(c, '紫色虚线 · 收养、继亲或过继', 20, 76, 13, size.width - 40,
+            center: true, color: careInk);
       c.translate((size.width - layout.size.width) / 2, -145);
-      Lines(book, layout, {}).paint(c, layout.size);
+      Lines(book, layout, {}, care: care).paint(c, layout.size);
       for (final p in people) {
         final pos = layout.points[p.id]!;
         final rect = RRect.fromRectAndRadius(

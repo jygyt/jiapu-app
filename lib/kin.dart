@@ -25,26 +25,13 @@ class Kin {
   final roles = <(Person, Person), String>{};
   Kin(Book b) {
     final people = {for (final p in b.people) p.id: p};
-    for (final child in b.people) {
-      for (final k in child.info.keys) {
-        final pair = k.split(' · ');
-        if (pair.length != 2 || !['收养', '继亲', '过继'].contains(pair.first))
-          continue;
-        final parent = people[pair.last];
-        if (parent == null ||
-            parent.level != child.level - 1 ||
-            !parent.info.containsKey('${pair.first} 子女 · ${child.id}'))
-          continue;
-        roles[(child, parent)] =
-            {'收养': '养父母', '过继': '过继家长', '继亲': '继父母'}[pair.first]!;
-        roles[(parent, child)] = '${pair.first}子女';
-      }
+    for (final e in b.careLinks()) {
+      roles[(e.child, e.parent)] =
+          {'收养': '养父母', '过继': '过继家长', '继亲': '继父母'}[e.kind]!;
+      roles[(e.parent, e.child)] = '${e.kind}子女';
     }
     for (final (x, y, type) in b.links) {
-      if (type == 1) {
-        roles.remove((people[x], people[y]));
-        roles.remove((people[y], people[x]));
-      } else {
+      if (type == 0) {
         for (final (p, q) in [
           (people[x]!, people[y]!),
           (people[y]!, people[x]!)
@@ -96,6 +83,7 @@ class Kin {
   }
 
   List<Person> path(Person a, Person b) {
+    if (roles.containsKey((a, b))) return [a, b];
     final x = walk(a, up), y = walk(b, up);
     if (x.containsKey(b)) return route(b, x);
     if (y.containsKey(a)) return route(a, y).reversed.toList();

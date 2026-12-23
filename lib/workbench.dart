@@ -62,7 +62,8 @@ extension Workbench on _HomeState {
     }
     if (!await confirm(backup
         ? '导出本谱全部明文资料，含照片与回收站，请妥善保存。'
-        : '将导出 ${data.people.length} 人。即使隐藏资料，亲属连线和其他人的传记中仍可能包含个人信息。')) return;
+        : '将导出 ${data.people.length} 人。隐藏资料时长图不绘制非生亲连线。其他连线和传记仍可能包含个人信息。'))
+      return;
     await working('正在生成文件', () async {
       final pub = Publication(data, hide: hide);
       final bytes = switch (format) {

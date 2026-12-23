@@ -23,6 +23,18 @@ class _TreeState extends State<Tree> {
   final camera = TransformationController();
   final folded = <String>{};
   bool highlight = false;
+  bool showCare = true;
+  @override
+  void didUpdateWidget(Tree oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focus != widget.focus || oldWidget.book != widget.book) {
+      target = widget.focus;
+      folded.clear();
+      recenter = true;
+      fit = false;
+    }
+  }
+
   late Person target = widget.focus;
   bool recenter = true;
   bool fit = false;
@@ -36,6 +48,7 @@ class _TreeState extends State<Tree> {
   Widget build(BuildContext context) {
     final book = widget.book;
     final layout = Pedigree(book, folded);
+    final care = book.careLinks();
     final origin = book.offset;
     final pos = layout.points;
 
@@ -109,7 +122,8 @@ class _TreeState extends State<Tree> {
                       return Stack(children: [
                         Positioned.fill(
                           child: CustomPaint(
-                            painter: Lines(book, layout, active),
+                            painter: Lines(book, layout, active,
+                                care: showCare ? care : const []),
                           ),
                         ),
                         for (final p in book.people)
@@ -172,6 +186,18 @@ class _TreeState extends State<Tree> {
                 onSelected: (v) => setState(() => highlight = v),
               ),
             ),
+            if (care.isNotEmpty)
+              Positioned(
+                top: 62,
+                left: 12,
+                child: FilterChip(
+                  label: const Text('非生亲连线'),
+                  avatar: const Icon(Icons.family_restroom,
+                      color: careInk, size: 20),
+                  selected: showCare,
+                  onSelected: (v) => setState(() => showCare = v),
+                ),
+              ),
             Positioned(
               bottom: 10,
               left: 12,
@@ -317,11 +343,14 @@ class MemberTile extends StatelessWidget {
 String yearOf(String? value) =>
     RegExp(r'^\d{1,4}').firstMatch(value ?? '')?.group(0) ?? '？';
 
+const careInk = Color(0xff554599);
+
 class Lines extends CustomPainter {
   final Book book;
   final Pedigree layout;
   final Set<String> active;
-  Lines(this.book, this.layout, this.active);
+  final List<CareLink> care;
+  Lines(this.book, this.layout, this.active, {this.care = const []});
   @override
   void paint(Canvas canvas, Size size) {
     final pos = layout.points;
@@ -384,6 +413,53 @@ class Lines extends CustomPainter {
           );
         }
       }
+    }
+    for (final e in care) {
+      final a = pos[e.parent.id], b = pos[e.child.id];
+      if (a == null || b == null) continue;
+      final lane = careTypes.indexOf(e.kind);
+      final x = (lane - 1) * 19.0 - 26;
+      final start = a + Offset(x, 50);
+      final end = b + Offset(x, -50);
+      final y = a.dy + 79 + lane * 16;
+      final path = Path()
+        ..moveTo(start.dx, start.dy)
+        ..lineTo(start.dx, y)
+        ..lineTo(end.dx, y)
+        ..lineTo(end.dx, end.dy);
+      final color = active.isEmpty ? careInk : const Color(0xffafa7cb);
+      pen
+        ..color = color
+        ..strokeWidth = 2.2;
+      for (final m in path.computeMetrics()) {
+        for (double i = 0; i < m.length; i += 12) {
+          canvas.drawPath(m.extractPath(i, i + 6), pen);
+        }
+      }
+      final fill = Paint()..color = color;
+      canvas.drawCircle(start, 3, fill);
+      canvas.drawPath(
+          Path()
+            ..moveTo(end.dx - 4, end.dy - 6)
+            ..lineTo(end.dx, end.dy)
+            ..lineTo(end.dx + 4, end.dy - 6)
+            ..close(),
+          fill);
+      final center = end - Offset(0, 16 + lane * 15.0);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: center, width: 33, height: 16),
+              const Radius.circular(5)),
+          fill);
+      final label = TextPainter(
+          text: TextSpan(
+              text: e.kind,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 12, height: 1)),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      label.paint(canvas, center - Offset(label.width / 2, label.height / 2));
+      label.dispose();
     }
   }
 

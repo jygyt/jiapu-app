@@ -83,11 +83,64 @@ extension Tools20 on _HomeState {
       });
   }
 
+  Future<void> manageCare(Person p) async {
+    final b = book!;
+    final keys = p.info.keys.where((k) {
+      final parts = k.split(' · ');
+      return parts.length == 2 &&
+          careTypes.any((s) => parts.first == s || parts.first == '$s 子女');
+    }).toList();
+    if (keys.isEmpty) {
+      toast('当前人物没有非生亲记录');
+      return;
+    }
+    final people = {for (final x in b.people) x.id: x};
+    final deleted = {for (final x in b.trash) x.id: x};
+    final valid = {
+      for (final e in b.careLinks())
+        if (e.child == p)
+          '${e.kind} · ${e.parent.id}'
+        else if (e.parent == p)
+          '${e.kind} 子女 · ${e.child.id}'
+    };
+    final labels = <String>[];
+    for (final (i, k) in keys.indexed) {
+      final parts = k.split(' · '), id = parts.last;
+      final status = deleted.containsKey(id)
+          ? '在回收站'
+          : valid.contains(k)
+              ? '已关联'
+              : '待核对';
+      labels.add(
+          '${i + 1}. ${parts.first} · ${people[id]?.name ?? deleted[id]?.name ?? "未找到成员"}（$status）\n${p.info[k]}');
+    }
+    final choice = await options('${p.name} · 非生亲记录', labels);
+    if (choice == null) return;
+    final key = keys[labels.indexOf(choice)], id = key.split(' · ').last;
+    if (deleted.containsKey(id)) {
+      toast('请先从回收站恢复对方档案');
+      return;
+    }
+    final peer = people[id];
+    final action = await options(choice, [if (peer != null) '查看对方档案', '移除关联']);
+    if (action == '查看对方档案' && peer != null) {
+      await open(peer);
+      return;
+    }
+    if (action == '移除关联' && await confirm('移除这条非生亲记录及对方对应记录？两人的档案和生亲关系均保留。')) {
+      await commit(() => b.removeCare(p, key));
+    }
+  }
+
   Future<void> special(Person p) async {
     final b = book!;
-    final op =
-        await options('家庭档案', ['婚姻记录', '收养', '过继', '继亲', '长幼排序', '未考证占位']);
+    final op = await options(
+        '家庭档案', ['婚姻记录', '收养', '过继', '继亲', '管理非生亲记录', '长幼排序', '未考证占位']);
     if (op == null) return;
+    if (op == '管理非生亲记录') {
+      await manageCare(p);
+      return;
+    }
     if (op == '未考证占位') {
       await commit(() {
         if (p.info['placeholder'] == '1') {
@@ -129,7 +182,7 @@ extension Tools20 on _HomeState {
       final action = await options(p.info[key]!, ['重新填写', '移除此记录']);
       if (action == null) return;
       if (action == '移除此记录') {
-        if (await confirm('从双方档案移除这条补充记录？原有谱图连线保留。'))
+        if (await confirm('从双方档案移除此记录？对应非生亲连线也会移除。'))
           await commit(() {
             p.info.remove(key);
             other.info.remove(reverse);
@@ -189,6 +242,7 @@ extension Tools20 on _HomeState {
       ids.addAll(kin.walk(p, mode == '直系祖先' ? kin.up : kin.down).keys);
     } else if (mode == '夫妻与子女') {
       ids.addAll(kin.down[p] ?? []);
+      ids.addAll(b.careLinks().where((e) => e.parent == p).map((e) => e.child));
       ids.addAll((kin.all[p] ?? <Person>[]).where((x) => x.level == p.level));
     } else
       for (int i = 0; i < 2; i++) {

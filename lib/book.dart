@@ -26,7 +26,62 @@ class Person {
       };
 }
 
+const careTypes = ['收养', '继亲', '过继'];
+typedef CareLink = ({Person parent, Person child, String kind});
+
 class Book {
+  void removeCare(Person p, String key) {
+    final parts = key.split(' · ');
+    if (parts.length != 2) return;
+    final kind = parts.first;
+    if (!careTypes.contains(kind) && !careTypes.any((s) => kind == '$s 子女'))
+      return;
+    if (!p.info.containsKey(key)) return;
+    final reverse = kind.endsWith(' 子女') ? kind.split(' ').first : '$kind 子女';
+    final peer = people.where((x) => x.id == parts.last).firstOrNull;
+    if (peer == null && trash.any((x) => x.id == parts.last))
+      throw StateError('请先恢复对方档案');
+    peer?.info.remove('$reverse · ${p.id}');
+    p.info.remove(key);
+  }
+
+  List<CareLink> careLinks({void Function(Person, String)? report}) {
+    final ids = {for (final p in people) p.id: p};
+    final deleted = {for (final p in trash) p.id};
+    final blood = {
+      for (final (a, c, t) in links)
+        if (t == 1) (a, c)
+    };
+    final result = <CareLink>[];
+    for (final p in people) {
+      for (final key in p.info.keys) {
+        final pair = key.split(' · ');
+        if (pair.length != 2) continue;
+        final reverse = pair.first.endsWith(' 子女');
+        final kind = reverse
+            ? pair.first.substring(0, pair.first.length - 3)
+            : pair.first;
+        if (!careTypes.contains(kind) || deleted.contains(pair.last)) continue;
+        final other = ids[pair.last];
+        final reciprocal = reverse ? '$kind · ${p.id}' : '$kind 子女 · ${p.id}';
+        if (other == null || !other.info.containsKey(reciprocal)) {
+          report?.call(p, '$kind记录缺少对方档案或对应记录');
+          continue;
+        }
+        if (reverse) continue;
+        if (other.level != p.level - 1 ||
+            blood.contains((other.id, p.id)) ||
+            careTypes.any(
+                (s) => s != kind && p.info.containsKey('$s · ${other.id}'))) {
+          report?.call(p, '与${other.name}的$kind记录存在世代或亲子关系冲突');
+          continue;
+        }
+        result.add((parent: other, child: p, kind: kind));
+      }
+    }
+    return result;
+  }
+
   int get earliest =>
       people.isEmpty ? 0 : people.map((p) => p.level).reduce(min);
   int get offset => int.tryParse(meta['offset'] ?? '') ?? 1 - earliest;
@@ -74,6 +129,13 @@ class Book {
       (e) => e.$1 == a.id && e.$2 == b.id || e.$2 == a.id && e.$1 == b.id,
     )) return '两人已有直接关系';
     if (b.level - a.level != delta) return '两人世代不符';
+    if (delta != 0) {
+      final parent = delta > 0 ? a : b, child = delta > 0 ? b : a;
+      if (careTypes.any((s) =>
+          child.info.containsKey('$s · ${parent.id}') ||
+          parent.info.containsKey('$s 子女 · ${child.id}')))
+        return '已有非生亲记录，请先在家庭档案核对';
+    }
     if (delta != 0 && parents(delta > 0 ? b : a) >= 2) return '已有两位家长，请先解除错误关系';
     if (delta == 0 &&
         links.any(
