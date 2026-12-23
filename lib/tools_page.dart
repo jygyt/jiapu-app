@@ -61,6 +61,7 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(pending)),
           ]),
           panel('备份与协作', [
+            ListTile(leading:const Icon(Icons.swap_horiz),title:const Text('GEDCOM 交换'),subtitle:const Text('导入副本或导出 .ged 文件'),onTap:()=>task(ged)),
             ListTile(leading:const Icon(Icons.verified_user_outlined),title:const Text('检查备份文件'),subtitle:const Text('仅读取，不导入'),onTap:()=>task(()async{
               final source=await pickBackup(context);
               if(source!=null && mounted) await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('备份可读取'),scrollable:true,content:Text('${source.preview()}\n\n旧版普通备份仅检查结构。'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))]));

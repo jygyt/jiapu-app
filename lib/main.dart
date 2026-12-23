@@ -1,3 +1,4 @@
+import 'ged.dart';
 import 'calendar.dart';
 import 'vault.dart';
 import 'recovery.dart';

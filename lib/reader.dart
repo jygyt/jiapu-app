@@ -1,5 +1,21 @@
 part of 'main.dart';
 extension Reader on _HomeState{
+ Future<void> ged()async{
+ final op=await options('GEDCOM 基础交换',['导入副本','导出（隐藏在世和未知成员姓名与生卒）','导出（包含个人资料）']);
+ if(op==null)return;
+ if(!await confirm('仅交换姓名、性别、公历生卒及基础家庭关系，可能丢失婚姻状态、特殊亲属、照片和其他资料。关系结构仍可见。家庭中的两位家长按配偶处理。请保留原始文件。'))return;
+ if(op=='导入副本'){
+ final f=await FilePicker.platform.pickFiles(withData:true);
+ if(f==null)return;
+ final b=importGed(utf8.decode(f.files.single.bytes!));
+ if(await confirm('新增 ${b.people.length} 人，${b.links.length} 条关系。导入后请核对世代和亲属。'))await appendBook(b);
+ }else{
+ if(book!.people.isEmpty){toast('请先录入成员');return;}
+ final bytes=utf8.encode(exportGed(book!,op.contains('隐藏')));
+ final path=await FilePicker.platform.saveFile(fileName:'jiapu-${DateTime.now().millisecondsSinceEpoch}.ged',bytes:Uint8List.fromList(bytes));
+ if(path!=null)toast('已保存 GEDCOM');
+ }
+ }
  Future<void> readBook()async{
  final b=book!;
  var focus=b.me??selected??b.people.first;
@@ -17,7 +33,7 @@ extension Reader on _HomeState{
  ])));
  if(jump==true&&c.mounted)refresh(()=>focus=p);
  })
- )))));
+ ))));
  }
  Future<void> calendarPage(bool history)async{
  final b=book!;
