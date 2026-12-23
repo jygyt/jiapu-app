@@ -1,5 +1,24 @@
 part of 'main.dart';
 extension Reader on _HomeState{
+ Future<void> readBook()async{
+ final b=book!;
+ var focus=b.me??selected??b.people.first;
+ await Navigator.push<void>(context,MaterialPageRoute(builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Scaffold(
+ appBar:AppBar(title:const Text('只读浏览'),actions:[IconButton(tooltip:'查找成员',icon:const Icon(Icons.search),onPressed:()async{
+ final p=await choose('查找成员',b.people);
+ if(p!=null&&c.mounted)refresh(()=>focus=p);
+ })]),
+ body:Tree(b,focus,(p)async{
+ final jump=await showModalBottomSheet<bool>(context:c,showDragHandle:true,useSafeArea:true,builder:(m)=>SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+ PersonHeader(p,b),
+ FilledButton.icon(onPressed:()=>Navigator.pop(m,true),icon:const Icon(Icons.center_focus_strong),label:const Text('定位到此人')),
+ for(final e in labels.entries)if((p.info[e.key]??'').isNotEmpty)ListTile(title:Text(e.value),subtitle:Text(p.info[e.key]!,style:const TextStyle(fontSize:19,height:1.6,color:pine))),
+ if(p.note.isNotEmpty)Text(p.note)
+ ])));
+ if(jump==true&&c.mounted)refresh(()=>focus=p);
+ })
+ )))));
+ }
  Future<void> calendarPage(bool history)async{
  final b=book!;
  final rows=events(b,DateTime.now(),history:history);

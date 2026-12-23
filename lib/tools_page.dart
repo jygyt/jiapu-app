@@ -103,6 +103,7 @@ extension ToolsPage on _HomeState {
                       : Icons.auto_stories_outlined),
                   title: Text(kind),
                   onTap: () => task(() => culture(kind))),
+            if(b.people.isNotEmpty)ListTile(leading:const Icon(Icons.chrome_reader_mode_outlined),title:const Text('只读浏览'),subtitle:const Text('查看谱图和人物，返回后可编辑'),onTap:readBook),
             SwitchListTile(
                 title: const Text('大字模式'),
                 value: b.meta['large'] == '1',
