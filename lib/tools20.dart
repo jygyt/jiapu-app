@@ -156,10 +156,22 @@ extension Tools20 on _HomeState {
 
   Future<void> closeFamily() async {
     final b = book!;
-    final p = b.me ?? selected ?? b.people.first;
+    final p=await choose('选择查看起点',b.people);
+    if(p==null)return;
+    final mode=await options('查看范围',['两步近亲','直系祖先','全部后代','夫妻与子女','同房支']);
+    if(mode==null)return;
     final kin = Kin(b);
     final ids = {p};
-    for (int i = 0; i < 2; i++) {
+    if(mode=='同房支'){
+      final branch=p.info['branch'];
+      if(branch==null||branch.isEmpty){toast('起点未填写房支');return;}
+      ids.addAll(b.people.where((x)=>x.info['branch']==branch));
+    }else if(mode=='直系祖先'||mode=='全部后代'){
+      ids.addAll(kin.walk(p,mode=='直系祖先'?kin.up:kin.down).keys);
+    }else if(mode=='夫妻与子女'){
+      ids.addAll(kin.down[p]??[]);
+      ids.addAll((kin.all[p]??<Person>[]).where((x)=>x.level==p.level));
+    }else for (int i = 0; i < 2; i++) {
       for (final x in ids.toList()) {
         ids.addAll(kin.all[x] ?? []);
       }
@@ -174,7 +186,7 @@ extension Tools20 on _HomeState {
         context,
         MaterialPageRoute(
             builder: (c) => Scaffold(
-                appBar: AppBar(title: Text('${p.name} · 两步近亲')),
+                appBar: AppBar(title: Text('${p.name} · $mode')),
                 body: Tree(view, p, (x) => Navigator.pop(c, x)))));
     if (result != null) await open(result);
   }

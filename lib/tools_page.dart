@@ -49,7 +49,7 @@ extension ToolsPage on _HomeState {
             if (b.people.isNotEmpty)
               ListTile(
                   leading: const Icon(Icons.family_restroom),
-                  title: const Text('两步近亲图'),
+                  title: const Text('分支与近亲图'),subtitle:const Text('祖先、后代、夫妻与子女、同房支'),
                   onTap: closeFamily),
             ListTile(
                 leading: const Icon(Icons.person_search),
