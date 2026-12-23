@@ -304,12 +304,12 @@ extension Workbench on _HomeState {
     }
   }
 
-  Future<void> culture(String kind, {String? seed}) async {
+  Future<void> culture(String kind, {String? seed, Person? owner}) async {
     final b = book!;
-    final key = 'archive:$kind';
+    final key = owner == null ? 'archive:$kind' : 'archive:$kind:${owner.id}';
     final items = records(b, key);
-    final album = kind == '家族相册';
-    if (kind == '大事记')
+    final album = kind == '家族相册' || kind == '个人相册';
+    if (kind == '大事记' || kind == '人生经历')
       items.sort((a, b) => (a['date'] ?? '').compareTo(b['date'] ?? ''));
     int? i;
     if (seed == null) {
@@ -317,11 +317,14 @@ extension Workbench on _HomeState {
           context,
           MaterialPageRoute(
               builder: (c) => Scaffold(
-                  appBar: AppBar(title: Text(kind), actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c, -1),
-                        child: const Text('新增'))
-                  ]),
+                  appBar: AppBar(
+                      title:
+                          Text(owner == null ? kind : '${owner.name} · $kind'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(c, -1),
+                            child: const Text('新增'))
+                      ]),
                   body: items.isEmpty
                       ? Center(child: Text('点击右上角新增$kind'))
                       : ListView.builder(
@@ -377,6 +380,7 @@ extension Workbench on _HomeState {
                                           subtitle: Text([
                                             x['date'],
                                             x['source'],
+                                            x['progress'],
                                             x['subjects']
                                           ]
                                               .whereType<String>()
@@ -429,6 +433,7 @@ extension Workbench on _HomeState {
           'title': '标题 *',
           'date': '日期或年代',
           'source': '出处、地点或人物',
+          if (kind == '资料待考箱') 'progress': '核对进度或后续线索',
           if (album) 'subjects': '照片人物（按从左到右顺序）',
           if (kind == '墓葬档案') 'location': '纬度,经度（如 30.25,120.16）',
           'text': '正文及说明'

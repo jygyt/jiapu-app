@@ -118,6 +118,22 @@ Book consolidate(Book source, Person keep, Person duplicate) {
       }
     }
   }
+  for (final prefix in ['archive:个人相册:', 'archive:人生经历:', '行传:']) {
+    final extra = b.meta.remove('$prefix${duplicate.id}');
+    if (extra == null) continue;
+    final key = '$prefix${keep.id}';
+    final prior = b.meta[key];
+    if (prior == null) {
+      b.meta[key] = extra;
+      continue;
+    }
+    if (prefix == '行传:') {
+      if (extra != prior) b.meta[key] = '$prior\n\n另一份行传稿\n$extra';
+    } else {
+      b.meta[key] = jsonEncode(
+          [...(jsonDecode(prior) as List), ...(jsonDecode(extra) as List)]);
+    }
+  }
   final primary = ids[keep.id]!;
   ids[duplicate.id] = primary;
   for (final e in duplicate.info.entries) {

@@ -1,11 +1,12 @@
 import 'dart:io' show Platform;
 import 'ged.dart';
+import 'insights.dart';
 import 'calendar.dart';
 import 'vault.dart';
 import 'recovery.dart';
 import 'importer.dart';
 import 'dart:ui' as ui;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'publish.dart';
 import 'records.dart';
 import 'kin.dart';
@@ -29,6 +30,7 @@ part 'workbench.dart';
 part 'tools20.dart';
 part 'reader.dart';
 part 'desk.dart';
+part 'guide.dart';
 part 'tools_page.dart';
 part 'entry_tools.dart';
 
@@ -103,9 +105,32 @@ class _HomeState extends State<Home> {
   Book? get book => lib.books.isEmpty ? null : lib.books[index];
   void toast(String s) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
-  Future<void> commit(VoidCallback change) async {
+  String? checkpoint;
+  int? lastBook;
+  bool redo = false;
+  Future<void> rewind() async {
+    final raw = checkpoint;
+    if (raw == null || busy || index != lastBook) return;
+    final label = redo ? '重做' : '撤销';
+    final previous = widget.store == null
+        ? Library.parse(raw)
+        : await widget.store!.expand(raw);
+    final old = previous.books[index];
+    if (!mounted ||
+        !await confirm(
+            '$label「${book!.title}」最近一次修改？\n成员 ${book!.people.length} → ${old.people.length}，关系 ${book!.links.length} → ${old.links.length}。'))
+      return;
+    await commit(() {
+      lib.books[index] = old;
+      selected = null;
+      tab = 0;
+    }, replay: true);
+  }
+
+  Future<void> commit(VoidCallback change, {bool replay = false}) async {
     if (busy) return;
-    final before = lib.encode();
+    final priorIndex = index, count = lib.books.length;
+    final before = widget.store?.previous ?? lib.encode();
     try {
       setState(() {
         busy = true;
@@ -114,11 +139,22 @@ class _HomeState extends State<Home> {
         query = '';
       });
       await widget.save(lib.encode());
+      checkpoint =
+          count == lib.books.length && index == priorIndex ? before : null;
+      lastBook = index;
+      redo = replay && !redo;
       refreshReminders(lib);
       largeText.value = book?.meta['large'] == '1';
     } catch (_) {
-      lib = Library.parse(before);
-      index = 0;
+      try {
+        lib = widget.store == null
+            ? Library.parse(before)
+            : await widget.store!.expand(before);
+      } catch (_) {
+        runApp(MaterialApp(home: Recovery(main)));
+        return;
+      }
+      index = priorIndex;
       selected = null;
       toast('保存失败，已撤销本次修改');
     } finally {
@@ -286,7 +322,8 @@ class _HomeState extends State<Home> {
       }
       final store = widget.store;
       final key = jsonEncode([index, person?.id, base?.id, delta]);
-      final sourceStamp=sha256.convert(utf8.encode(jsonEncode(person??base))).toString();
+      final sourceStamp =
+          sha256.convert(utf8.encode(jsonEncode(person ?? base))).toString();
       Map<String, String>? saved;
       try {
         saved = await store?.draft(key);
@@ -301,9 +338,11 @@ class _HomeState extends State<Home> {
             '发现本机草稿 · ${saved["name"] ?? title}', ['继续填写', '丢弃草稿']);
         if (choice == null) return;
         if (choice == '继续填写') {
-          final old=saved.remove('_sourceStamp');
-          if((person!=null||base!=null)&&old!=sourceStamp){
-            if(!await confirm('原档案已有变化或草稿来自旧版。继续会把草稿中的姓名、资料和头像带入表单，保存前请逐项核对。取消将保留草稿。'))return;
+          final old = saved.remove('_sourceStamp');
+          if ((person != null || base != null) && old != sourceStamp) {
+            if (!await confirm(
+                '原档案已有变化或草稿来自旧版。继续会把草稿中的姓名、资料和头像带入表单，保存前请逐项核对。取消将保留草稿。'))
+              return;
           }
           draft = saved;
         } else {
@@ -312,7 +351,7 @@ class _HomeState extends State<Home> {
       }
       var pending = Future<void>.value();
       void write(Map<String, String>? data) {
-        if(data!=null)data['_sourceStamp']=sourceStamp;
+        if (data != null) data['_sourceStamp'] = sourceStamp;
         pending = pending
             .then((_) => store!.saveDraft(key, data))
             .catchError((Object e) {
@@ -374,7 +413,7 @@ class _HomeState extends State<Home> {
       await commit(() {
         final name = data.remove('name')!, note = data.remove('note')!;
         final p = person ?? book!.add(name, note, base, delta);
-        book!.rename(p,name);
+        book!.rename(p, name);
         p.note = note;
         p.info = data;
         if (second != null) book!.connect(second, p, 1);
@@ -467,6 +506,26 @@ class _HomeState extends State<Home> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           PersonHeader(p, book!),
+                          Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 8,
+                              children: [
+                                for (final label in ['添加父母', '添加配偶', '添加子女'])
+                                  OutlinedButton(
+                                      onPressed: () => Navigator.pop(c, label),
+                                      child: Text(label))
+                              ]),
+                          Wrap(alignment: WrapAlignment.center, children: [
+                            for (final entry in {
+                              '个人相册': Icons.photo_library_outlined,
+                              '人生经历': Icons.timeline,
+                              '人物行传': Icons.description_outlined
+                            }.entries)
+                              TextButton.icon(
+                                  icon: Icon(entry.value, size: 18),
+                                  label: Text(entry.key),
+                                  onPressed: () => Navigator.pop(c, entry.key))
+                          ]),
                           ListTile(
                             leading: const Icon(Icons.hub_outlined),
                             title: Text(
@@ -477,6 +536,10 @@ class _HomeState extends State<Home> {
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () => Navigator.pop(c, 'kin'),
                           ),
+                          if (p.note.isNotEmpty ||
+                              p.info.keys.any((k) =>
+                                  labels.containsKey(k) || k.contains(' · ')))
+                            const ListTile(title: Text('生平与资料', style: ink)),
                           for (final entry in {
                             ...labels,
                             for (final k
@@ -502,6 +565,7 @@ class _HomeState extends State<Home> {
                                       : p.info[entry.key]!,
                                 ),
                               ),
+                          const ListTile(title: Text('亲属与关系', style: ink)),
                           for (final e in book!.links.where(
                             (e) => e.$1 == p.id || e.$2 == p.id,
                           ))
@@ -529,9 +593,6 @@ class _HomeState extends State<Home> {
                             '定位人物',
                             '家庭档案',
                             book!.me == p ? '取消本人标记' : '设为本人',
-                            '添加父母',
-                            '添加配偶',
-                            '添加子女',
                             '关联已有成员',
                             '编辑资料',
                             '删除人物',
@@ -551,6 +612,14 @@ class _HomeState extends State<Home> {
                   ),
                 )));
     if (action == null) return;
+    if (action == '个人相册' || action == '人生经历') {
+      await task(() => culture(action, owner: p));
+      return;
+    }
+    if (action == '人物行传') {
+      await biography(p);
+      return;
+    }
     if (action == '家庭档案') {
       await special(p);
       return;
@@ -696,6 +765,14 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> menu(String a) async {
+    if (a == 'undo') {
+      await task(rewind);
+      return;
+    }
+    if (a == 'guide') {
+      await task(guide);
+      return;
+    }
     if (a == '回收站') {
       await bin();
       return;
@@ -804,6 +881,10 @@ class _HomeState extends State<Home> {
             PopupMenuButton<String>(
               onSelected: menu,
               itemBuilder: (_) => [
+                if (checkpoint != null && index == lastBook)
+                  PopupMenuItem(
+                      value: 'undo', child: Text(redo ? '重做上次修改' : '撤销上次修改')),
+                const PopupMenuItem(value: 'guide', child: Text('使用帮助')),
                 for (final (i, x) in lib.books.indexed)
                   PopupMenuItem(value: '#$i', child: Text(x.title)),
                 for (final a in ['新建族谱', '回收站', '导出备份', '导入备份'])

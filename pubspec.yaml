@@ -1,7 +1,7 @@
 name: jiapu
 description: 离线家谱
 publish_to: none
-version: 4.0.0+40
+version: 5.0.0+50
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:
@@ -25,6 +25,8 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - 功能与使用说明.md
 
 
 

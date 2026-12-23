@@ -36,7 +36,7 @@ List<Event> events(Book b, DateTime now, {bool history = false}) {
       final l = RegExp(r'^(\d{4})[-年](闰?)(\d{1,2})[-月](\d{1,2})日?$')
           .firstMatch(p.info[birth ? 'lunarBirth' : 'lunarDeath'] ?? '');
       DateTime? target;
-      bool validLunar=false;
+      bool validLunar = false;
       if (l != null) {
         final month = int.parse(l[3]!) * (l[2] == '闰' ? -1 : 1),
             day = int.parse(l[4]!);
@@ -49,7 +49,7 @@ List<Event> events(Book b, DateTime now, {bool history = false}) {
               day >= 1 &&
               day <= 30) {
             final converted = Lunar.fromYmd(y, month, day).getSolar();
-            validLunar=true;
+            validLunar = true;
             target = lunar[month * 100 + day];
             if (target != null &&
                 target.isBefore(DateTime.utc(converted.getYear(),

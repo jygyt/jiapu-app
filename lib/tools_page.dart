@@ -44,7 +44,8 @@ extension ToolsPage on _HomeState {
             '族谱序言',
             '迁徙记',
             '墓葬档案',
-            '祭祖记录'
+            '祭祖记录',
+            '资料待考箱'
           ])
             ListTile(
                 leading: Icon(kind == '家族相册'
@@ -169,6 +170,15 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(revisions)),
           ]),
           panel('族谱管理', [
+            ListTile(
+                leading: const Icon(Icons.history_edu),
+                title: const Text('修谱与宗族资料'),
+                subtitle: const Text('届次、修谱人、始祖和迁徙源流'),
+                onTap: edition),
+            ListTile(
+                leading: const Icon(Icons.help_outline),
+                title: const Text('使用帮助'),
+                onTap: () => task(guide)),
             ListTile(
               leading: const Icon(Icons.edit_note),
               title: const Text('族谱资料'),

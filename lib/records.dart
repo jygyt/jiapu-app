@@ -151,7 +151,7 @@ class MergePlan {
             value(p, k).isNotEmpty && !useRemote.contains('${x.id}:$k'))
           continue;
         if (k == 'name') {
-          b.rename(p,r);
+          b.rename(p, r);
         } else if (k == 'note') {
           p.note = r;
         } else {

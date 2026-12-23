@@ -79,16 +79,31 @@ class ProfileEditor extends StatefulWidget {
 
 class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
   Timer? debounce;
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);}
-  @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state!=AppLifecycleState.resumed)flush();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
   }
-  @override void dispose(){debounce?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
-  void flush(){
-    if(debounce==null)return;
-    debounce!.cancel();debounce=null;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) flush();
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void flush() {
+    if (debounce == null) return;
+    debounce!.cancel();
+    debounce = null;
     persist();
   }
+
   late final f = <String, String>{
     'name': widget.person?.name ?? '',
     'note': widget.person?.note ?? '',
@@ -105,9 +120,11 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
   void changed() {
     dirty = true;
     debounce?.cancel();
-    if(widget.onDraft!=null)debounce=Timer(const Duration(milliseconds:450),flush);
+    if (widget.onDraft != null)
+      debounce = Timer(const Duration(milliseconds: 450), flush);
   }
-  void persist(){
+
+  void persist() {
     widget.onDraft?.call({
       for (final k in [
         'name',
@@ -270,8 +287,12 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
                         onPressed: () => Navigator.pop(c, true),
                         child: const Text('放弃修改'))
                   ]));
-          if(leave=='keep')flush();
-          if (leave == true){debounce?.cancel();debounce=null;widget.onDraft?.call(null);}
+          if (leave == 'keep') flush();
+          if (leave == true) {
+            debounce?.cancel();
+            debounce = null;
+            widget.onDraft?.call(null);
+          }
           if ((leave == true || leave == 'keep') && mounted)
             Navigator.pop(context);
         },

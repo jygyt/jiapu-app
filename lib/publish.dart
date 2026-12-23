@@ -20,15 +20,19 @@ class Publication {
   bool private(Person p) => hide && p.info['state'] != '已故';
   String name(Person p) => private(p) ? '隐私成员' : p.name;
   String field(Person p, String k) => private(p) ? '' : p.info[k] ?? '';
-  String relatives(Person p, int kind) {
-    final result = <String>[];
-    for (final e in book.links) {
-      if (kind == 0 && e.$3 == 0 && (e.$1 == p.id || e.$2 == p.id))
-        result.add(name(ids[e.$1 == p.id ? e.$2 : e.$1]!));
-      if (kind == 1 && e.$3 == 1 && e.$2 == p.id) result.add(name(ids[e.$1]!));
+  late final related = buildRelated();
+  Map<(String, int), List<String>> buildRelated() {
+    final map = <(String, int), List<String>>{};
+    for (final (a, c, k) in book.links) {
+      (map[(c, k)] ??= []).add(name(ids[a]!));
+      if (k == 0) (map[(a, k)] ??= []).add(name(ids[c]!));
     }
-    return result.join('、');
+    return map;
   }
+
+  String relatives(Person p, int kind) =>
+      related[(p.id, kind)]?.join('、') ?? '';
+  String manuscript(Person p) => hide ? '' : book.meta['行传:${p.id}'] ?? '';
 
   List<List<String>> rows() => [
         [
@@ -204,6 +208,7 @@ class Publication {
         '第 ${p.level + offset} 世',
         name(p),
         field(p, 'branch'),
+        if (manuscript(p).isNotEmpty) '行传 ${manuscript(p)}',
         if (relatives(p, 1).isNotEmpty) '家长 ${relatives(p, 1)}',
         if (relatives(p, 0).isNotEmpty) '配偶 ${relatives(p, 0)}',
         for (final item in {
@@ -223,7 +228,8 @@ class Publication {
           'bio': '生平',
           'source': '来源'
         }.entries)
-          if (field(p, item.key).isNotEmpty)
+          if (field(p, item.key).isNotEmpty &&
+              !(item.key == 'bio' && manuscript(p).isNotEmpty))
             '${item.value} ${field(p, item.key)}'
       ]
           .where((s) => s.isNotEmpty)
@@ -242,6 +248,12 @@ class Publication {
           center: true, color: seal);
       text(c, '${index.length} 个世代    ${people.length} 位成员', 90, 980, 32, 1060,
           center: true);
+      if (!hide) {
+        for (final (i, k) in ['edition', 'compiled', 'editors'].indexed) {
+          text(c, book.meta[k] ?? '', 90, 1100 + i * 76.0, 29, 1060,
+              center: true);
+        }
+      }
       text(c, hide ? '隐私版' : '资料版', 90, 1510, 28, 1060, center: true);
     });
     for (int start = 0; start < index.length; start += 24) {

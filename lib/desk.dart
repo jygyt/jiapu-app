@@ -48,9 +48,23 @@ extension Desk on _HomeState {
 
   Widget dashboard(Book b) {
     if (b.people.isEmpty) return const SizedBox.shrink();
+    final stats = FamilyStats(b, DateTime.now());
+    final upcoming = events(b, DateTime.now()).firstOrNull;
     return Padding(
         padding: const EdgeInsets.only(top: 14),
         child: panel('修谱工作台', [
+          ListTile(
+              leading: const Icon(Icons.bar_chart),
+              title: const Text('家族统计'),
+              subtitle: Text('基础资料齐全 ${stats.complete} / ${stats.count} 人'),
+              trailing: Text('${stats.percent}%', style: ink),
+              onTap: () => statistics(stats)),
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: LinearProgressIndicator(
+                  value: stats.complete / stats.count,
+                  color: pine,
+                  backgroundColor: const Color(0xffe1eae2))),
           ListTile(
               leading: const Icon(Icons.fact_check_outlined),
               title: const Text('待补资料与异常关系'),
@@ -60,7 +74,9 @@ extension Desk on _HomeState {
           ListTile(
               leading: const Icon(Icons.event_outlined),
               title: const Text('近期纪念日'),
-              subtitle: const Text('查看未来 30 天的生日与忌日'),
+              subtitle: Text(upcoming == null
+                  ? '未来 30 天暂无记录'
+                  : '${upcoming.title} · ${upcoming.detail}'),
               onTap: () => task(() => calendarPage(false))),
           ListTile(
               leading: const Icon(Icons.manage_history),

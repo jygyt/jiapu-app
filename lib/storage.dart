@@ -117,6 +117,8 @@ class LocalStore {
         files == null ? raw : await files.transform(raw, true));
   }
 
+  Future<Library> expand(String raw) async =>
+      Library.parse(await MediaFiles(db.path + '.media').transform(raw, true));
   Future<Library> load() async {
     final lib = await read(db,
         capture: (s) => previous = s, files: MediaFiles(db.path + ".media"));
@@ -252,6 +254,16 @@ class LocalStore {
       final deleted = Set.from(b['trash']);
       final prior = Set.from(before?['trash'] ?? []);
       final rows = b['people'] as List;
+      if (before != null && rows.length < before['people'].length) {
+        final remaining = {for (final p in rows) p['id']};
+        for (final p in before['people']) {
+          if (remaining.contains(p['id'])) continue;
+          for (final table in ['person', 'avatar']) {
+            batch.delete(table,
+                where: 'book=? AND id=?', whereArgs: [i, p['id']]);
+          }
+        }
+      }
       for (final (j, p) in rows.indexed) {
         final id = p['id'];
         final prev = before != null && j < before['people'].length

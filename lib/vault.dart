@@ -63,8 +63,12 @@ class MediaFiles {
       for (final p in b['people']) {
         await handle(p['info'], 'avatar');
       }
-      final meta = b['meta'];
-      for (final key in ['archive:家族相册', 'archive:墓葬档案']) {
+      final meta = b['meta'] as Map<String, dynamic>;
+      for (final key in [
+        'archive:家族相册',
+        'archive:墓葬档案',
+        ...meta.keys.where((k) => k.startsWith('archive:个人相册:'))
+      ]) {
         if (meta[key] != null) {
           final photos = jsonDecode(meta[key]);
           for (final x in photos) {
