@@ -30,6 +30,24 @@ const careTypes = ['收养', '继亲', '过继'];
 typedef CareLink = ({Person parent, Person child, String kind});
 
 class Book {
+  void rename(Person p,String next){
+    if(p.name==next)return;
+    for(final q in [...people,...trash]){
+      for(final key in q.info.keys.toList()){
+        if(!key.endsWith(' · ${p.id}'))continue;
+        final value=q.info[key]!;
+        if(value.startsWith('${p.name} · '))q.info[key]=next+value.substring(p.name.length);
+      }
+    }
+    p.name=next;
+  }
+  void unlink((String,String,int) link){
+    if(!links.remove(link)||link.$3!=0)return;
+    for(final (a,b) in [(link.$1,link.$2),(link.$2,link.$1)]){
+      final p=person(a);
+      p.info.remove('婚姻 · $b');p.info.remove('marriage:$b');
+    }
+  }
   void removeCare(Person p, String key) {
     final parts = key.split(' · ');
     if (parts.length != 2) return;

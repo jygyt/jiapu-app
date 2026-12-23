@@ -14,6 +14,7 @@ import 'overview.dart';
 import 'profile.dart';
 
 import 'dart:convert';
+import 'package:crypto/crypto.dart' show sha256;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -285,6 +286,7 @@ class _HomeState extends State<Home> {
       }
       final store = widget.store;
       final key = jsonEncode([index, person?.id, base?.id, delta]);
+      final sourceStamp=sha256.convert(utf8.encode(jsonEncode(person??base))).toString();
       Map<String, String>? saved;
       try {
         saved = await store?.draft(key);
@@ -299,6 +301,10 @@ class _HomeState extends State<Home> {
             '发现本机草稿 · ${saved["name"] ?? title}', ['继续填写', '丢弃草稿']);
         if (choice == null) return;
         if (choice == '继续填写') {
+          final old=saved.remove('_sourceStamp');
+          if((person!=null||base!=null)&&old!=sourceStamp){
+            if(!await confirm('原档案已有变化或草稿来自旧版。继续会把草稿中的姓名、资料和头像带入表单，保存前请逐项核对。取消将保留草稿。'))return;
+          }
           draft = saved;
         } else {
           await store!.saveDraft(key, null);
@@ -306,6 +312,7 @@ class _HomeState extends State<Home> {
       }
       var pending = Future<void>.value();
       void write(Map<String, String>? data) {
+        if(data!=null)data['_sourceStamp']=sourceStamp;
         pending = pending
             .then((_) => store!.saveDraft(key, data))
             .catchError((Object e) {
@@ -367,7 +374,7 @@ class _HomeState extends State<Home> {
       await commit(() {
         final name = data.remove('name')!, note = data.remove('note')!;
         final p = person ?? book!.add(name, note, base, delta);
-        p.name = name;
+        book!.rename(p,name);
         p.note = note;
         p.info = data;
         if (second != null) book!.connect(second, p, 1);
@@ -579,9 +586,9 @@ class _HomeState extends State<Home> {
     if (action.startsWith('unlink:')) {
       final e = book!.links[int.parse(action.substring(7))];
       if (await confirm(
-        '解除「${book!.person(e.$1).name}」与「${book!.person(e.$2).name}」的${e.$3 == 0 ? "配偶" : "亲子"}关系？双方档案均保留。',
+        '解除「${book!.person(e.$1).name}」与「${book!.person(e.$2).name}」的${e.$3 == 0 ? "配偶关系？将同时清除双方这段婚姻的状态和说明。如需保留离异记录，请改用家庭档案。" : "亲子关系？"}双方人物档案均保留。',
       )) {
-        await commit(() => book!.links.remove(e));
+        await commit(() => book!.unlink(e));
       }
       return;
     }

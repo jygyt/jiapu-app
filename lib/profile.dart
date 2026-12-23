@@ -1,5 +1,6 @@
 import 'package:lunar/lunar.dart';
 import 'dart:convert';
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -76,7 +77,18 @@ class ProfileEditor extends StatefulWidget {
   State<ProfileEditor> createState() => _Editor();
 }
 
-class _Editor extends State<ProfileEditor> {
+class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
+  Timer? debounce;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state!=AppLifecycleState.resumed)flush();
+  }
+  @override void dispose(){debounce?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
+  void flush(){
+    if(debounce==null)return;
+    debounce!.cancel();debounce=null;
+    persist();
+  }
   late final f = <String, String>{
     'name': widget.person?.name ?? '',
     'note': widget.person?.note ?? '',
@@ -92,6 +104,10 @@ class _Editor extends State<ProfileEditor> {
   bool again = false;
   void changed() {
     dirty = true;
+    debounce?.cancel();
+    if(widget.onDraft!=null)debounce=Timer(const Duration(milliseconds:450),flush);
+  }
+  void persist(){
     widget.onDraft?.call({
       for (final k in [
         'name',
@@ -161,6 +177,7 @@ class _Editor extends State<ProfileEditor> {
       message(error);
       return;
     }
+    flush();
     if (again) result['_again'] = '1';
     Navigator.pop(context, result);
   }
@@ -253,7 +270,8 @@ class _Editor extends State<ProfileEditor> {
                         onPressed: () => Navigator.pop(c, true),
                         child: const Text('放弃修改'))
                   ]));
-          if (leave == true) widget.onDraft?.call(null);
+          if(leave=='keep')flush();
+          if (leave == true){debounce?.cancel();debounce=null;widget.onDraft?.call(null);}
           if ((leave == true || leave == 'keep') && mounted)
             Navigator.pop(context);
         },
