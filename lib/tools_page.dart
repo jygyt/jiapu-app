@@ -112,7 +112,7 @@ extension ToolsPage on _HomeState {
             ListTile(
                 leading: const Icon(Icons.history),
                 title: const Text('修谱历史'),
-                subtitle: const Text('本机自动保留最近 8 次修改前的版本'),
+                subtitle: const Text('保留最近 8 次及最近 7 个修改日的修改前快照'),
                 onTap: () => task(revisions)),
           ]),
           panel('家族文化', [

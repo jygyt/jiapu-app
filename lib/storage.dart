@@ -126,7 +126,17 @@ class LocalStore {
 
   Future<List<Map<String, Object?>>> logs() =>
       db.query('operation', orderBy: 'id DESC', limit: 100);
+  Future<Map<String,String>?> draft(String key)async{
+    final rows=await db.query('draft',where:'id=?',whereArgs:[key]);
+    if(rows.isEmpty)return null;
+    return Map<String,String>.from(jsonDecode(rows.single['body'] as String));
+  }
+  Future<void> saveDraft(String key,Map<String,String>? data)async{
+    if(data==null){await db.delete('draft',where:'id=?',whereArgs:[key]);return;}
+    await db.insert('draft',{'id':key,'body':jsonEncode(data)},conflictAlgorithm:ConflictAlgorithm.replace);
+  }
   static Future<void> extra(DatabaseExecutor tx) async {
+    await tx.execute('CREATE TABLE IF NOT EXISTS draft(id TEXT PRIMARY KEY,body TEXT NOT NULL)');
     await tx.execute(
         'CREATE TABLE IF NOT EXISTS operation(id INTEGER PRIMARY KEY,stamp INTEGER,summary TEXT)');
     await tx.execute(
@@ -147,12 +157,12 @@ class LocalStore {
         .transform(rows.map((r) => r['body'] as String).join(), true));
   }
 
-  Future<void> save(String full) async {
+  Future<void> save(String full,{DateTime? clock}) async {
     final data = await MediaFiles(db.path + ".media").transform(full, false);
     await db.transaction((tx) async {
       final old = previous;
       if (old != null && old != data && jsonDecode(old)['books'].isNotEmpty) {
-        final stamp = DateTime.now().microsecondsSinceEpoch;
+        final stamp = (clock??DateTime.now()).microsecondsSinceEpoch;
         final batch = tx.batch();
         for (int i = 0; i < old.length;) {
           final end = chunkEnd(old, i);
@@ -161,7 +171,8 @@ class LocalStore {
           i = end;
         }
         batch.execute(
-            'DELETE FROM revision WHERE stamp NOT IN (SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC LIMIT 8)');
+            """DELETE FROM revision WHERE stamp NOT IN (SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC LIMIT 8)
+            AND stamp NOT IN (SELECT max(stamp) FROM revision GROUP BY date(stamp/1000000,'unixepoch','localtime') ORDER BY max(stamp) DESC LIMIT 7)""");
         await batch.commit(noResult: true);
       }
       await write(tx, data, old);
