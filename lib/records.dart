@@ -14,7 +14,7 @@ List<(Person, String)> issues(Book b) {
     if (!linked.contains(p.id)) result.add((p, '没有亲属连线'));
     final issue = checkDates(p.info);
     if (issue != null) result.add((p, issue));
-    if ((p.info['birth'] ?? '').isEmpty) result.add((p, '出生日期待补充'));
+    if (['birth','birthText','lunarBirth'].every((k)=>(p.info[k]??'').isEmpty)) result.add((p, '出生日期待补充'));
     final word = b.wordFor(p.level);
     if (word.isNotEmpty && word != p.info['word'])
       result.add((p, '请核对字辈，字辈诗对应「$word」'));

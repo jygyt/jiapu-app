@@ -686,7 +686,7 @@ class _HomeState extends State<Home> {
         .where((p) =>
             [
               p.name,
-              for (final k in ['native', 'alias', 'branch', 'word', 'birth'])
+              for (final k in ['native','milk','courtesy','art', 'alias', 'branch', 'word', 'birth'])
                 p.info[k] ?? ''
             ].any((s) => s.contains(query)) &&
             filters.entries.every((e) =>
