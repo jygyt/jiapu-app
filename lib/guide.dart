@@ -1,6 +1,42 @@
 part of 'main.dart';
 
 extension Guide on _HomeState {
+  Future<void> photoReport() async {
+    final store = widget.store;
+    if (store == null || busy) return;
+    final media = MediaFiles('${store.db.path}.media');
+    late PhotoReport report;
+    await working('检查本机照片和历史快照', () async {
+      report = await media.inspect(store.photoSources(checkpoint));
+    });
+    if (!mounted) return;
+    final canClean = report.intact && report.unused.isNotEmpty;
+    final clean = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+                title: const Text('照片存储检查'),
+                scrollable: true,
+                content: Text(
+                    '${report.summary}\n\n${report.intact ? "检查已覆盖当前族谱、回收站、历史和撤销记录。" : "请保留原始文件并核对外部备份，暂不清理。"}'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('关闭')),
+                  if (canClean)
+                    TextButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: const Text('清理未引用文件'))
+                ]));
+    if (clean != true ||
+        !await confirm(
+            '将永久删除 ${report.unused.length} 个未引用的旧照片文件，无法撤销。请先确认已备份。')) return;
+    await working('再次核对引用', () async {
+      final n =
+          await media.clean(store.photoSources(checkpoint), report.unused);
+      toast('已清理 $n 个文件');
+    });
+  }
+
   Future<void> edition() async {
     final b = book!;
     const fields = {

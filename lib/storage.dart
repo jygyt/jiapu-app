@@ -159,6 +159,17 @@ class LocalStore {
             'SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC'))
           row['stamp'] as int
       ];
+  Stream<String> photoSources(String? undo) async* {
+    if (previous == null || !db.isOpen) throw const FormatException('尚未加载族谱');
+    yield previous!;
+    if (undo != null) yield undo;
+    for (final stamp in await history()) {
+      final rows = await db.query('revision',
+          where: 'stamp=?', whereArgs: [stamp], orderBy: 'part');
+      yield rows.map((x) => x['body'] as String).join();
+    }
+  }
+
   Future<Library> snapshot(int stamp) async {
     final rows = await db.query('revision',
         where: 'stamp=?', whereArgs: [stamp], orderBy: 'part');

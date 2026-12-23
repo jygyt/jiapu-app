@@ -14,7 +14,32 @@ import 'package:jiapu/publish.dart';
 import 'package:jiapu/main.dart';
 import 'package:jiapu/profile.dart';
 
+import 'package:jiapu/vault.dart';
+
 void main() {
+  test('个人相册文件有历史引用时不可清理，清理前重复检查', () async {
+    final dir = Directory.systemTemp.createTempSync();
+    final files = MediaFiles(dir.path);
+    final b = Book('谱');
+    final p = b.add('甲', '');
+    final lib = Library()..books.add(b);
+    final empty = lib.encode();
+    b.meta['archive:个人相册:${p.id}'] = '[{"title":"老照片","image":"YWJj"}]';
+    final raw = await files.transform(lib.encode(), false);
+    expect(raw, contains('media:'));
+    final photo = dir.listSync().single as File;
+    await photo
+        .setLastModified(DateTime.now().subtract(const Duration(days: 10)));
+    final report = await files.inspect(Stream.value(empty));
+    expect(report.unused.length, 1);
+    expect(
+        await files.clean(Stream.fromIterable([empty, raw]), report.unused), 0);
+    expect(await files.transform(raw, true), lib.encode());
+    expect(await files.clean(Stream.value(empty), report.unused), 1);
+    expect((await files.inspect(Stream.value(raw))).missing, 1);
+    dir.deleteSync(recursive: true);
+  });
+
   test('资料齐全口径与精确寿命', () {
     final b = Book('家谱');
     final p = b.add('甲', '')

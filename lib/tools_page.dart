@@ -168,6 +168,11 @@ extension ToolsPage on _HomeState {
                 title: const Text('修谱历史'),
                 subtitle: const Text('保留最近 8 次及最近 7 个修改日的修改前快照'),
                 onTap: () => task(revisions)),
+            ListTile(
+                leading: const Icon(Icons.photo_size_select_actual_outlined),
+                title: const Text('照片存储检查'),
+                subtitle: const Text('校验文件并查看未引用照片'),
+                onTap: () => task(photoReport)),
           ]),
           panel('族谱管理', [
             ListTile(

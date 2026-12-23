@@ -28,9 +28,62 @@ Future<String> unlock(Uint8List bytes, String password) =>
           secretKey: await derive(password, bytes.sublist(4, 16))));
     });
 
+class PhotoReport {
+  final Set<String> unused = {};
+  int files = 0, bytes = 0, missing = 0, corrupt = 0;
+  bool get intact => missing == 0 && corrupt == 0;
+  String get summary =>
+      '独立照片文件 $files 个，共 ${(bytes / 1048576).toStringAsFixed(2)} MB。\n缺失 $missing 个，内容校验失败 $corrupt 个。\n超过 7 天且未被引用的文件 ${unused.length} 个。';
+}
+
 class MediaFiles {
   final String root;
   MediaFiles(this.root);
+  Future<PhotoReport> inspect(Stream<String> snapshots) async {
+    final report = PhotoReport();
+    final needed = <String>{};
+    final ref = RegExp(r'media:([a-f0-9]{64})');
+    await for (final raw in snapshots) {
+      final root = jsonDecode(raw);
+      if (root['books'] is! List) throw const FormatException('快照不完整，无法检查');
+      needed.addAll(ref.allMatches(raw).map((x) => x[1]!));
+    }
+    final folder = Directory(root);
+    if (await folder.exists()) {
+      final cutoff = DateTime.now().subtract(const Duration(days: 7));
+      await for (final f in folder.list(followLinks: false)) {
+        if (f is! File) continue;
+        final id = f.uri.pathSegments.last;
+        if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)) continue;
+        final stat = await f.stat();
+        report.files++;
+        report.bytes += stat.size;
+        final used = needed.remove(id);
+        if ((await digest.sha256.bind(f.openRead()).first).toString() != id) {
+          report.corrupt++;
+          continue;
+        }
+        if (!used && stat.modified.isBefore(cutoff)) report.unused.add(id);
+      }
+    }
+    report.missing = needed.length;
+    return report;
+  }
+
+  Future<int> clean(Stream<String> snapshots, Set<String> approved) async {
+    final fresh = await inspect(snapshots);
+    if (!fresh.intact) throw const FormatException('照片检查异常，未清理');
+    int count = 0;
+    for (final id in fresh.unused.intersection(approved)) {
+      final file = File('$root/$id');
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+          FileSystemEntityType.file) continue;
+      await file.delete();
+      count++;
+    }
+    return count;
+  }
+
   Future<String> transform(String data, bool reading) async {
     final raw = jsonDecode(data);
     Future<void> handle(Map m, String k) async {
