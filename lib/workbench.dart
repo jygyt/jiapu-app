@@ -62,7 +62,7 @@ extension Workbench on _HomeState {
       final pub = Publication(data, hide: hide);
       final bytes = switch (format) {
         'json' => Uint8List.fromList(
-            utf8.encode((Library()..books.add(data)).encode())),
+            utf8.encode((Library()..books.add(data)).backup())),
         'xlsx' => pub.excel(),
         'png' => await pub.png(),
         _ => await pub.document(mode.startsWith('传统'))

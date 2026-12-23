@@ -656,14 +656,14 @@ class _HomeState extends State<Home> {
         if (!await confirm('将全部族谱（含回收站）导出为未加密文件，请妥善保管。')) return;
         final path = await FilePicker.platform.saveFile(
           fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.json',
-          bytes: Uint8List.fromList(utf8.encode(lib.encode())),
+          bytes: Uint8List.fromList(utf8.encode(lib.backup())),
         );
         if (path != null) toast('备份已导出');
       } else {
         final other = await pickBackup(context);
         if (other == null) return;
         if (other.books.isEmpty) throw const FormatException();
-        if (await confirm('导入 ${other.books.length} 本族谱？会新增副本，保留手机上的原有族谱。')) {
+        if (await confirm('导入 ${other.books.length} 本族谱？\n${other.preview()}\n会新增副本，保留手机上的原有族谱。')) {
           await commit(() {
             index = lib.books.length;
             lib.books.addAll(other.books);
@@ -672,7 +672,7 @@ class _HomeState extends State<Home> {
           });
         }
       }
-    } catch (_) {
+    } on FormatException catch(e){toast(e.message);} catch (_) {
       toast('操作失败，请检查文件格式和存储权限');
     }
   }
