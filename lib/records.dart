@@ -11,6 +11,8 @@ List<(Person, String)> issues(Book b) {
     for (final e in b.links) ...[e.$1, e.$2]
   };
   final ids = {for (final p in b.people) p.id: p};
+  final counts=<String,int>{};
+  for(final e in b.links){if(e.$3==1)counts[e.$2]=(counts[e.$2]??0)+1;}
   for (final p in b.people) {
     (names[p.name] ??= []).add(p);
     if (!linked.contains(p.id)) result.add((p, '没有亲属连线'));
@@ -21,7 +23,7 @@ List<(Person, String)> issues(Book b) {
     final word = b.wordFor(p.level);
     if (word.isNotEmpty && word != p.info['word'])
       result.add((p, '请核对字辈，字辈诗对应「$word」'));
-    if (b.parents(p) > 2) result.add((p, '记录了超过两位家长'));
+    if ((counts[p.id]??0)>2) result.add((p, '记录了超过两位家长'));
   }
   for (final group in names.values.where((g) => g.length > 1)) {
     for (final p in group) {

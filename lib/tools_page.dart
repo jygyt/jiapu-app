@@ -19,6 +19,46 @@ extension ToolsPage on _HomeState {
                 x,
             const SizedBox(height: 6)
           ])));
+ Widget heritage(Book b)=>ListView(padding:const EdgeInsets.all(16),children:[          panel('家族文化', [
+            ListTile(
+                leading: const Icon(Icons.event_outlined),
+                title: const Text('近期纪念日'),
+                subtitle: const Text('生日、忌日与年龄分布'),
+                onTap: () => task(() => calendarPage(false))),
+            ListTile(
+                leading: const Icon(Icons.timeline),
+                title: const Text('家族时间轴'),
+                onTap: () => task(() => calendarPage(true))),
+            for (final kind in [
+              '大事记',
+              '家族相册',
+              '宗祠',
+              '历史文献',
+              '族谱序言',
+              '迁徙记',
+              '墓葬档案',
+              '祭祖记录'
+            ])
+              ListTile(
+                  leading: Icon(kind == '家族相册'
+                      ? Icons.photo_library_outlined
+                      : Icons.auto_stories_outlined),
+                  title: Text(kind),
+                  onTap: () => task(() => culture(kind))),
+            if (b.people.isNotEmpty)
+              ListTile(
+                  leading: const Icon(Icons.chrome_reader_mode_outlined),
+                  title: const Text('只读浏览'),
+                  subtitle: const Text('查看谱图和人物，返回后可编辑'),
+                  onTap: readBook),
+            SwitchListTile(
+                title: const Text('大字模式'),
+                value: b.meta['large'] == '1',
+                onChanged: (v) => commit(() {
+                      b.meta['large'] = v ? '1' : '0';
+                    })),
+          ]),
+]);
   Widget toolsPage(Book b) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -115,45 +155,6 @@ extension ToolsPage on _HomeState {
                 title: const Text('修谱历史'),
                 subtitle: const Text('保留最近 8 次及最近 7 个修改日的修改前快照'),
                 onTap: () => task(revisions)),
-          ]),
-          panel('家族文化', [
-            ListTile(
-                leading: const Icon(Icons.event_outlined),
-                title: const Text('近期纪念日'),
-                subtitle: const Text('生日、忌日与年龄分布'),
-                onTap: () => task(() => calendarPage(false))),
-            ListTile(
-                leading: const Icon(Icons.timeline),
-                title: const Text('家族时间轴'),
-                onTap: () => task(() => calendarPage(true))),
-            for (final kind in [
-              '大事记',
-              '家族相册',
-              '宗祠',
-              '历史文献',
-              '族谱序言',
-              '迁徙记',
-              '墓葬档案',
-              '祭祖记录'
-            ])
-              ListTile(
-                  leading: Icon(kind == '家族相册'
-                      ? Icons.photo_library_outlined
-                      : Icons.auto_stories_outlined),
-                  title: Text(kind),
-                  onTap: () => task(() => culture(kind))),
-            if (b.people.isNotEmpty)
-              ListTile(
-                  leading: const Icon(Icons.chrome_reader_mode_outlined),
-                  title: const Text('只读浏览'),
-                  subtitle: const Text('查看谱图和人物，返回后可编辑'),
-                  onTap: readBook),
-            SwitchListTile(
-                title: const Text('大字模式'),
-                value: b.meta['large'] == '1',
-                onChanged: (v) => commit(() {
-                      b.meta['large'] = v ? '1' : '0';
-                    })),
           ]),
           panel('族谱管理', [
             ListTile(

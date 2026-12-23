@@ -53,7 +53,7 @@ class MainActivity : FlutterActivity() {
         catch (_:Exception) { verifying=false; pending?.success(false); pending=null }
     }
 
-    override fun onStart() { super.onStart(); if(!verifying) shieldBook() }
+    override fun onCreate(state:android.os.Bundle?) { super.onCreate(state); shieldBook() }
     override fun onStop() { if(!verifying) shieldBook(); super.onStop() }
     override fun onDestroy() { shield?.dismiss(); shield=null; super.onDestroy() }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {

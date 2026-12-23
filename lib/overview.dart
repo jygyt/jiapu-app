@@ -120,6 +120,7 @@ class Overview extends StatelessWidget {
   final Book b;
   final VoidCallback edit, tree, add, members;
   final ValueChanged<Person> open;
+  final Widget? dashboard;
   const Overview(
     this.b,
     this.edit,
@@ -127,6 +128,7 @@ class Overview extends StatelessWidget {
     this.add,
     this.members,
     this.open, {
+    this.dashboard,
     super.key,
   });
   @override
@@ -213,6 +215,7 @@ class Overview extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
           ),
         ),
+        if(dashboard!=null)dashboard!,
         const SizedBox(height: 18),
         Row(
           children: [

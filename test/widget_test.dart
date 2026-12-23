@@ -4,7 +4,7 @@ import 'package:jiapu/main.dart';
 import 'package:flutter/material.dart';
 
 void main() {
-  testWidgets('窄屏首页、封面资料和四个入口', (t) async {
+  testWidgets('窄屏首页、封面资料和五个入口', (t) async {
     await t.binding.setSurfaceSize(const Size(340, 740));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final lib = Library();
@@ -33,7 +33,7 @@ void main() {
     await t.pumpAndSettle();
     expect(Library.parse(snapshot).books.first.meta['hall'], '德星堂');
     expect(find.text('陈氏宗谱'), findsOneWidget);
-    for (final name in ['族谱', '成员', '更多', '首页']) {
+    for (final name in ['族谱', '成员','传承', '更多', '首页']) {
       await t.tap(find.text(name).last);
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);

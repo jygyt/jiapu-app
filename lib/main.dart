@@ -722,8 +722,8 @@ class _HomeState extends State<Home> {
                 : tab == 0
                     ? '首页'
                     : tab == 3
-                        ? '更多'
-                        : b.title,
+                        ? '传承'
+                        : tab==4?'更多':b.title,
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
@@ -759,8 +759,10 @@ class _HomeState extends State<Home> {
                 addRelative,
                 () => setState(() => tab = 2),
                 open,
+                dashboard:dashboard(b),
               )
-            : b != null && tab == 3
+            : b!=null && tab==3?heritage(b)
+            : b != null && tab == 4
                 ? toolsPage(b)
                 : list.isEmpty
                     ? Center(
@@ -881,6 +883,7 @@ class _HomeState extends State<Home> {
                     icon: Icon(Icons.people_outline),
                     label: '成员',
                   ),
+                  NavigationDestination(icon:Icon(Icons.auto_stories_outlined),label:'传承'),
                   NavigationDestination(
                     icon: Icon(Icons.grid_view_outlined),
                     label: '更多',
