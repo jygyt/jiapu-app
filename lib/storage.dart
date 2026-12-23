@@ -177,9 +177,19 @@ class LocalStore {
               {'stamp': stamp, 'part': i, 'body': old.substring(i, end)});
           i = end;
         }
-        batch.execute(
-            """DELETE FROM revision WHERE stamp NOT IN (SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC LIMIT 8)
-            AND stamp NOT IN (SELECT max(stamp) FROM revision GROUP BY date(stamp/1000000,'unixepoch','localtime') ORDER BY max(stamp) DESC LIMIT 7)""");
+        final stamps = [
+          stamp,
+          for (final row in await tx.rawQuery(
+              'SELECT DISTINCT stamp FROM revision ORDER BY stamp DESC'))
+            row['stamp'] as int
+        ];
+        final days = <(int, int, int)>{};
+        for (final (i, id) in stamps.indexed) {
+          final d = DateTime.fromMicrosecondsSinceEpoch(id);
+          final daily = days.length < 7 && days.add((d.year, d.month, d.day));
+          if (i >= 8 && !daily)
+            batch.delete('revision', where: 'stamp=?', whereArgs: [id]);
+        }
         await batch.commit(noResult: true);
       }
       await write(tx, data, old);
