@@ -94,7 +94,7 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(revisions)),
           ]),
           panel('家族文化', [
-            for (final kind in ['大事记', '家族相册', '宗祠', '历史文献'])
+            for (final kind in ['大事记', '家族相册', '宗祠', '历史文献','族谱序言','迁徙记','墓葬档案','祭祖记录'])
               ListTile(
                   leading: Icon(kind == '家族相册'
                       ? Icons.photo_library_outlined
