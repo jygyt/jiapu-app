@@ -62,6 +62,7 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(pending)),
           ]),
           panel('备份与协作', [
+            if(Platform.isAndroid)ListTile(leading:const Icon(Icons.phonelink_lock),title:const Text('应用锁'),subtitle:const Text('手机锁屏验证与截屏保护'),onTap:()=>task(security)),
             ListTile(
                 leading: const Icon(Icons.swap_horiz),
                 title: const Text('GEDCOM 交换'),

@@ -9,8 +9,76 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val prefs by lazy { getSharedPreferences("local", MODE_PRIVATE) }
+    private var shield: android.app.Dialog? = null
+    private var pending: MethodChannel.Result? = null
+    private var verifying = false
+    private val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+    private fun shieldBook() {
+        if (shield != null || isFinishing || !prefs.getBoolean("lock",false)) return
+        window.addFlags(secureFlag)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar_Fullscreen)
+        dialog.window?.addFlags(secureFlag)
+        dialog.setCancelable(false)
+        val box = android.widget.LinearLayout(this)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        box.gravity = android.view.Gravity.CENTER
+        box.setBackgroundColor(android.graphics.Color.rgb(248,246,239))
+        box.addView(android.widget.Button(this).apply {
+            text = "验证身份并打开家谱"
+            setOnClickListener { verify() }
+        })
+        box.addView(android.widget.Button(this).apply {
+            text = "退出"
+            setOnClickListener { finishAndRemoveTask() }
+        })
+        dialog.setContentView(box)
+        shield = dialog
+        dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verify() {
+        if (verifying) return
+        val manager = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        val intent = manager.createConfirmDeviceCredentialIntent("家谱","请使用手机锁屏凭据验证身份")
+        if(intent == null) {
+            android.widget.Toast.makeText(this,"请先在系统设置中启用手机锁屏密码",android.widget.Toast.LENGTH_LONG).show()
+            pending?.success(false)
+            pending = null
+            return
+        }
+        verifying = true
+        try { startActivityForResult(intent, 5287) }
+        catch (_:Exception) { verifying=false; pending?.success(false); pending=null }
+    }
+
+    override fun onStart() { super.onStart(); if(!verifying) shieldBook() }
+    override fun onStop() { if(!verifying) shieldBook(); super.onStop() }
+    override fun onDestroy() { shield?.dismiss(); shield=null; super.onDestroy() }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+        if(requestCode!=5287) { super.onActivityResult(requestCode,resultCode,data); return }
+        verifying=false
+        val ok=resultCode==RESULT_OK
+        if(ok && pending!=null){
+            val enabled=!prefs.getBoolean("lock",false)
+            prefs.edit().putBoolean("lock",enabled).apply()
+            if(enabled) window.addFlags(secureFlag) else window.clearFlags(secureFlag)
+        }
+        if(ok){ shield?.dismiss(); shield=null } else shieldBook()
+        pending?.success(ok)
+        pending=null
+    }
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        if(prefs.getBoolean("lock",false)) window.addFlags(secureFlag)
+        MethodChannel(engine.dartExecutor.binaryMessenger,"jiapu/device").setMethodCallHandler { call,reply ->
+            when(call.method){
+                "locked" -> reply.success(prefs.getBoolean("lock",false))
+                "toggle" -> if(verifying) reply.success(false) else { pending=reply; verify() }
+                else -> reply.notImplemented()
+            }
+        }
         MethodChannel(engine.dartExecutor.binaryMessenger, "jiapu/ocr").setMethodCallHandler { call, reply ->
             if (call.method != "recognize") {
                 reply.notImplemented()
