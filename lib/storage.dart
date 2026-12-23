@@ -1,3 +1,4 @@
+import 'vault.dart';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
@@ -56,7 +57,8 @@ class LocalStore {
     );
   }
 
-  static Future<Library> read(DatabaseExecutor tx) async {
+  static Future<Library> read(DatabaseExecutor tx,
+      {MediaFiles? files, void Function(String)? capture}) async {
     final books = <Map<String, dynamic>>[];
     for (final g in await tx.query('genealogy', orderBy: 'id')) {
       final args = [g['id']];
@@ -109,16 +111,24 @@ class LocalStore {
         'links': links,
       });
     }
-    return Library.parse(jsonEncode({'version': 3, 'books': books}));
+    final raw = jsonEncode({'version': 3, 'books': books});
+    capture?.call(raw);
+    return Library.parse(
+        files == null ? raw : await files.transform(raw, true));
   }
 
   Future<Library> load() async {
-    final lib = await read(db);
-    previous = lib.encode();
+    final lib = await read(db,
+        capture: (s) => previous = s, files: MediaFiles(db.path + ".media"));
+    previous ??= lib.encode();
     return lib;
   }
 
+  Future<List<Map<String, Object?>>> logs() =>
+      db.query('operation', orderBy: 'id DESC', limit: 100);
   static Future<void> extra(DatabaseExecutor tx) async {
+    await tx.execute(
+        'CREATE TABLE IF NOT EXISTS operation(id INTEGER PRIMARY KEY,stamp INTEGER,summary TEXT)');
     await tx.execute(
         'CREATE TABLE IF NOT EXISTS revision(stamp INTEGER, part INTEGER,body TEXT,PRIMARY KEY(stamp,part))');
     await tx.execute(
@@ -133,10 +143,12 @@ class LocalStore {
   Future<Library> snapshot(int stamp) async {
     final rows = await db.query('revision',
         where: 'stamp=?', whereArgs: [stamp], orderBy: 'part');
-    return Library.parse(rows.map((r) => r['body'] as String).join());
+    return Library.parse(await MediaFiles(db.path + '.media')
+        .transform(rows.map((r) => r['body'] as String).join(), true));
   }
 
-  Future<void> save(String data) async {
+  Future<void> save(String full) async {
+    final data = await MediaFiles(db.path + ".media").transform(full, false);
     await db.transaction((tx) async {
       final old = previous;
       if (old != null && old != data && jsonDecode(old)['books'].isNotEmpty) {
@@ -153,6 +165,29 @@ class LocalStore {
         await batch.commit(noResult: true);
       }
       await write(tx, data, old);
+      final current = jsonDecode(data)['books'] as List;
+      final prior = old == null ? [] : jsonDecode(old)['books'] as List;
+      for (final (i, b) in current.indexed) {
+        final was = i < prior.length ? prior[i] : null;
+        if (was != null && jsonEncode(was) == jsonEncode(b)) continue;
+        final summary = was == null
+            ? '新增族谱'
+            : jsonEncode(was['trash']) != jsonEncode(b['trash'])
+                ? '回收站变更'
+                : was['people'].length != b['people'].length
+                    ? '新增成员'
+                    : jsonEncode(was['links']) != jsonEncode(b['links'])
+                        ? '调整关系'
+                        : jsonEncode(was['meta']) != jsonEncode(b['meta'])
+                            ? '修改族谱资料'
+                            : '编辑人物';
+        await tx.insert('operation', {
+          'stamp': DateTime.now().millisecondsSinceEpoch,
+          'summary': '${b["title"]} · $summary'
+        });
+      }
+      await tx.execute(
+          'DELETE FROM operation WHERE id NOT IN (SELECT id FROM operation ORDER BY id DESC LIMIT 100)');
     });
     previous = data;
   }

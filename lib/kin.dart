@@ -174,6 +174,7 @@ class Kin {
       return '上溯 ${p.length - 1} 代祖先';
     if (!code.contains('S') && !code.contains('U'))
       return '下传 ${p.length - 1} 代后人';
+    if (code.contains('DU')) return '经共同家长关联';
     return code.contains('S') ? '经婚姻关联' : '旁系亲属';
   }
 }

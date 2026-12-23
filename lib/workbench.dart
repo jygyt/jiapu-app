@@ -96,6 +96,29 @@ extension Workbench on _HomeState {
     }
   }
 
+  Future<void> showLog() async {
+    final logs = await widget.store?.logs() ?? [];
+    if (!mounted) return;
+    await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => Scaffold(
+                appBar: AppBar(title: const Text('操作日志 · 最近 100 条')),
+                body: logs.isEmpty
+                    ? const Center(child: Text('暂无修改记录'))
+                    : ListView(children: [
+                        for (final row in logs)
+                          ListTile(
+                              title: Text(row['summary'] as String),
+                              subtitle: Text(
+                                  DateTime.fromMillisecondsSinceEpoch(
+                                          row['stamp'] as int)
+                                      .toString()
+                                      .split('.')
+                                      .first))
+                      ]))));
+  }
+
   Future<void> revisions() async {
     final store = widget.store;
     if (store == null) return;
@@ -134,9 +157,8 @@ extension Workbench on _HomeState {
 
   Future<void> merge() async {
     final target = book!;
-    final file = await FilePicker.platform.pickFiles(withData: true);
-    if (file == null) return;
-    final source = Library.parse(utf8.decode(file.files.single.bytes!));
+    final source = await pickBackup(context);
+    if (source == null) return;
     final names = [
       for (final (i, b) in source.books.indexed)
         '${i + 1} · ${b.title}（${b.people.length} 人）'

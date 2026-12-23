@@ -97,6 +97,9 @@ class Book {
   }
 
   int restore(Person p) {
+    if (!trash.contains(p)) throw StateError('不在回收站');
+    if (meta.containsKey('offset') && generation(p) < 1)
+      meta['offset'] = '${1 - p.level}';
     trash.remove(p);
     people.add(p);
     final active = {for (final x in people) x.id: x};
@@ -108,6 +111,7 @@ class Book {
       if (problem(a, b, e.$3) == null) {
         connect(a, b, e.$3);
       } else {
+        meta['pending:${uid()}'] = jsonEncode([a.id, b.id, e.$3]);
         skipped++;
       }
     }

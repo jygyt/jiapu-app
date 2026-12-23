@@ -70,6 +70,7 @@ class _Editor extends State<ProfileEditor> {
   };
   int branchRevision = 0;
   bool picking = false;
+  bool dirty = false;
   void message(String s) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(s)));
@@ -131,7 +132,10 @@ class _Editor extends State<ProfileEditor> {
         initialValue: f[k],
         minLines: lines,
         maxLines: lines == 1 ? 1 : null,
-        onChanged: (s) => setState(() => f[k] = s.trim()),
+        onChanged: (s) => setState(() {
+          dirty = true;
+          f[k] = s.trim();
+        }),
         decoration: InputDecoration(
           labelText: label,
           helperText: k.startsWith('lunar')
@@ -157,7 +161,10 @@ class _Editor extends State<ProfileEditor> {
                 ChoiceChip(
                   label: Text(v),
                   selected: (f[k] ?? '未知') == v,
-                  onSelected: (_) => setState(() => f[k] = v),
+                  onSelected: (_) => setState(() {
+                    dirty = true;
+                    f[k] = v;
+                  }),
                 ),
             ],
           ),
@@ -188,98 +195,119 @@ class _Editor extends State<ProfileEditor> {
   Widget build(BuildContext context) {
     final dead = f['state'] == '已故';
     final years = age(f, DateTime.now());
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          TextButton(onPressed: picking ? null : save, child: const Text('保存')),
-        ],
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  portrait(f['name']!, f['avatar'], 34),
-                  TextButton(
-                    onPressed: picking ? null : photo,
-                    child: Text(
-                      f.containsKey('avatar') ? '更换头像' : '选择头像',
-                    ),
-                  ),
-                  if (f.containsKey('avatar'))
-                    IconButton(
-                      tooltip: '移除头像',
-                      onPressed: () => setState(() => f.remove('avatar')),
-                      icon: const Icon(Icons.close),
-                    ),
-                ],
-              ),
-              section('基本信息'),
-              field('name', '姓名 *'),
-              choice('gender', '性别', ['男', '女', '未知']),
-              Row(
-                children: [
-                  Expanded(child: field('word', '字辈')),
-                  const SizedBox(width: 12),
-                  Expanded(child: field('rank', '排行')),
-                ],
-              ),
-              field('alias', '谱名或曾用名'),
-              field('branch', '房支'),
-              if (widget.branches.isNotEmpty)
-                Wrap(spacing: 6, children: [
-                  for (final branch in widget.branches)
-                    ActionChip(
-                        label: Text(branch),
-                        onPressed: () => setState(() {
-                              branchRevision++;
-                              f['branch'] = branch;
-                            }))
-                ]),
-              section('生卒信息'),
-              choice('state', '生存状态', ['在世', '已故', '未知']),
-              const Text(
-                '公历可只填年或年月，如 1956、1956-08、1956-08-16',
-                style: TextStyle(fontSize: 12, color: pine),
-              ),
-              field('birth', '出生日期', date: true),
-              calendar('birth'),
-              field('lunarBirth', '农历出生原文（可含时辰）'),
-              if (dead) field('death', '逝世日期', date: true),
-              if (dead) ...[calendar('death'), field('lunarDeath', '农历逝世原文')],
-              if (years.isNotEmpty)
-                Text(years, style: const TextStyle(color: seal)),
-              section('地理信息'),
-              for (final k in [
-                'native',
-                'place',
-                'home',
-                if (dead) 'grave',
-              ])
-                field(k, labels[k]!),
-              section('生平与备注'),
-              field('bio', '人物生平', lines: 4),
-              field('note', '备注', lines: 3),
-              field('era', '历史纪年原文'),
-              field('source', '资料来源或卷页'),
-              choice('trust', '可信度', ['已考证', '口述', '待考', '未知']),
-            ]
-                .map(
-                  (e) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: e,
-                  ),
-                )
-                .toList(),
+    return PopScope(
+        canPop: !dirty,
+        onPopInvokedWithResult: (popped, _) async {
+          if (popped || !dirty) return;
+          final leave = await showDialog<bool>(
+              context: context,
+              builder: (c) =>
+                  AlertDialog(title: const Text('放弃未保存的修改？'), actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('继续编辑')),
+                    TextButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: const Text('放弃修改'))
+                  ]));
+          if (leave == true && mounted) Navigator.pop(context);
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(widget.title),
+            actions: [
+              TextButton(
+                  onPressed: picking ? null : save, child: const Text('保存')),
+            ],
           ),
-        ),
-      ),
-    );
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      portrait(f['name']!, f['avatar'], 34),
+                      TextButton(
+                        onPressed: picking ? null : photo,
+                        child: Text(
+                          f.containsKey('avatar') ? '更换头像' : '选择头像',
+                        ),
+                      ),
+                      if (f.containsKey('avatar'))
+                        IconButton(
+                          tooltip: '移除头像',
+                          onPressed: () => setState(() => f.remove('avatar')),
+                          icon: const Icon(Icons.close),
+                        ),
+                    ],
+                  ),
+                  section('基本信息'),
+                  field('name', '姓名 *'),
+                  choice('gender', '性别', ['男', '女', '未知']),
+                  Row(
+                    children: [
+                      Expanded(child: field('word', '字辈')),
+                      const SizedBox(width: 12),
+                      Expanded(child: field('rank', '排行')),
+                    ],
+                  ),
+                  field('alias', '谱名或曾用名'),
+                  field('branch', '房支'),
+                  if (widget.branches.isNotEmpty)
+                    Wrap(spacing: 6, children: [
+                      for (final branch in widget.branches)
+                        ActionChip(
+                            label: Text(branch),
+                            onPressed: () => setState(() {
+                                  branchRevision++;
+                                  f['branch'] = branch;
+                                }))
+                    ]),
+                  section('生卒信息'),
+                  choice('state', '生存状态', ['在世', '已故', '未知']),
+                  const Text(
+                    '公历可只填年或年月，如 1956、1956-08、1956-08-16',
+                    style: TextStyle(fontSize: 12, color: pine),
+                  ),
+                  field('birth', '出生日期', date: true),
+                  calendar('birth'),
+                  field('lunarBirth', '农历出生原文（可含时辰）'),
+                  if (dead) field('death', '逝世日期', date: true),
+                  if (dead) ...[
+                    calendar('death'),
+                    field('lunarDeath', '农历逝世原文')
+                  ],
+                  if (years.isNotEmpty)
+                    Text(years, style: const TextStyle(color: seal)),
+                  section('地理信息'),
+                  for (final k in [
+                    'native',
+                    'place',
+                    'home',
+                    if (dead) 'grave',
+                  ])
+                    field(k, labels[k]!),
+                  section('生平与备注'),
+                  field('bio', '人物生平', lines: 4),
+                  field('note', '备注', lines: 3),
+                  field('era', '历史纪年原文'),
+                  field('source', '资料来源或卷页'),
+                  choice('trust', '可信度', ['已考证', '口述', '待考', '未知']),
+                ]
+                    .map(
+                      (e) => Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: e,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ),
+        ));
   }
 }
 

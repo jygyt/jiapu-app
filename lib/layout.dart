@@ -43,7 +43,16 @@ class Pedigree {
         pair(group.first, id);
       }
     }
-    for (final id in people.keys) {
+    final ordered = people.keys.toList();
+    if (people.values.any((p) => p.info.containsKey('order'))) {
+      final initial = {for (final (i, id) in ordered.indexed) id: i};
+      int rank(String id) =>
+          int.tryParse(people[id]!.info['order'] ?? '') ?? 999999;
+      ordered.sort((a, b) => rank(a) != rank(b)
+          ? rank(a).compareTo(rank(b))
+          : initial[a]!.compareTo(initial[b]!));
+    }
+    for (final id in ordered) {
       if (families.containsKey(id)) continue;
       final f = Family();
       final queue = [id];

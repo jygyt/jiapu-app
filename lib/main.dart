@@ -1,3 +1,6 @@
+import 'vault.dart';
+import 'recovery.dart';
+import 'importer.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'publish.dart';
@@ -19,20 +22,19 @@ import 'storage.dart';
 import 'book.dart';
 import 'tree.dart';
 part 'workbench.dart';
+part 'tools20.dart';
+part 'tools_page.dart';
+part 'entry_tools.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    final store = await LocalStore.open();
+    final store = await activeStore();
     final loaded = await store.load();
     largeText.value = loaded.books.firstOrNull?.meta['large'] == '1';
     runApp(App(loaded, store.save, store: store));
   } catch (e) {
-    runApp(
-      const MaterialApp(
-        home: Scaffold(body: Center(child: Text('无法打开本地族谱，请保留应用数据并重试。'))),
-      ),
-    );
+    runApp(MaterialApp(home: Recovery(main)));
   }
 }
 
@@ -243,6 +245,9 @@ class _HomeState extends State<Home> {
     final p = await choose('回收站 · 选择要恢复的人物', b.trash);
     if (p == null || !await confirm('恢复「${p.name}」和可用的原关系？若家长名额已满，将保留现有关系。'))
       return;
+    if (b.meta.containsKey('offset') &&
+        b.generation(p) < 1 &&
+        !await confirm('将所有世代顺延，恢复的祖先设为第一世，继续吗？')) return;
     int skipped = 0;
     await commit(() {
       skipped = b.restore(p);
@@ -408,7 +413,15 @@ class _HomeState extends State<Home> {
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () => Navigator.pop(c, 'kin'),
                           ),
-                          for (final entry in {...labels, 'note': '备注'}.entries)
+                          for (final entry in {
+                            ...labels,
+                            for (final k
+                                in p.info.keys.where((x) => x.contains(' · ')))
+                              k: k.split(' · ').first,
+                            'placeholder': '待考标记',
+                            'order': '同辈顺序',
+                            'note': '备注'
+                          }.entries)
                             if ((entry.key == 'note'
                                     ? p.note
                                     : p.info[entry.key] ?? '')
@@ -450,6 +463,7 @@ class _HomeState extends State<Home> {
                             ),
                           for (final a in [
                             '定位人物',
+                            '家庭档案',
                             book!.me == p ? '取消本人标记' : '设为本人',
                             '添加父母',
                             '添加配偶',
@@ -473,6 +487,10 @@ class _HomeState extends State<Home> {
                   ),
                 )));
     if (action == null) return;
+    if (action == '家庭档案') {
+      await special(p);
+      return;
+    }
     if (action == 'kin') {
       await relations(p);
       return;
@@ -533,237 +551,6 @@ class _HomeState extends State<Home> {
   }
 
   final filters = <String, String>{};
-  Future<Map<String, String>?> form(String title, Map<String, String> fields,
-      {Map<String, String> initial = const {},
-      Set<String> multi = const {},
-      String? help,
-      String button = '保存',
-      String? Function(Map<String, String>)? validate}) async {
-    final data = Map<String, String>.of(initial);
-    final key = GlobalKey<FormState>();
-    return Navigator.push<Map<String, String>>(
-        context,
-        MaterialPageRoute(
-            builder: (c) => Scaffold(
-                appBar: AppBar(title: Text(title), actions: [
-                  TextButton(
-                      onPressed: () {
-                        if (!key.currentState!.validate()) return;
-                        final problem = validate?.call(data);
-                        if (problem != null) {
-                          ScaffoldMessenger.of(c)
-                              .showSnackBar(SnackBar(content: Text(problem)));
-                          return;
-                        }
-                        Navigator.pop(c, data);
-                      },
-                      child: Text(button))
-                ]),
-                body: SafeArea(
-                    child: Form(
-                        key: key,
-                        child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(18),
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (help != null)
-                                    Text(help,
-                                        style: const TextStyle(
-                                            height: 1.7, color: pine)),
-                                  for (final e in fields.entries)
-                                    Padding(
-                                        padding: const EdgeInsets.only(top: 16),
-                                        child: TextFormField(
-                                            initialValue: data[e.key],
-                                            validator: (s) =>
-                                                e.value.endsWith('*') &&
-                                                        (s ?? '').trim().isEmpty
-                                                    ? '请填写此项'
-                                                    : null,
-                                            minLines:
-                                                multi.contains(e.key) ? 6 : 1,
-                                            maxLines: multi.contains(e.key)
-                                                ? null
-                                                : 1,
-                                            decoration: InputDecoration(
-                                                labelText: e.value,
-                                                border:
-                                                    const OutlineInputBorder(),
-                                                fillColor: Colors.white,
-                                                filled: true),
-                                            onChanged: (s) =>
-                                                data[e.key] = s.trim()))
-                                ])))))));
-  }
-
-  Future<String?> options(String title, List<String> choices) =>
-      showDialog<String>(
-          context: context,
-          builder: (c) => SimpleDialog(title: Text(title), children: [
-                for (final s in choices)
-                  SimpleDialogOption(
-                      onPressed: () => Navigator.pop(c, s), child: Text(s))
-              ]));
-  Future<void> branches() async {
-    final b = book!;
-    final names = b.branches.toList();
-    final choices = [
-      for (final n in names)
-        '$n · ${b.people.where((x) => x.info['branch'] == n).length} 人',
-      '新建房支'
-    ];
-    final picked = await options('房支管理', choices);
-    if (picked == null) return;
-    final old = picked == choices.last ? '' : names[choices.indexOf(picked)];
-    final d = await form(
-        '房支资料',
-        {
-          'name': '房支名称 *',
-          'founder': '房祖',
-          'region': '地区',
-          'description': '简介及迁徙记录'
-        },
-        initial: {
-          'name': old,
-          if (old.isNotEmpty)
-            ...Map<String, String>.from(
-                jsonDecode(b.meta['branch:$old'] ?? '{}'))
-        },
-        multi: {'description'},
-        help: '在人物档案中选择所属房支。修改名称会同步更新该房成员。',
-        validate: (v) =>
-            v['name'] != old && names.contains(v['name']) ? '房支已存在' : null);
-    if (d == null) return;
-    await commit(() {
-      if (old.isNotEmpty) {
-        b.meta.remove('branch:$old');
-        for (final p in [...b.people, ...b.trash]) {
-          if (p.info['branch'] == old) p.info['branch'] = d['name']!;
-        }
-      }
-      b.meta['branch:${d["name"]}'] = jsonEncode(d);
-    });
-  }
-
-  Future<void> batchPeople({String? scan}) async {
-    final b = book!;
-    final mode = await options('录入方式', ['为已有家长添加子女', '新建家庭', '独立成员']);
-    if (mode == null) return;
-    Person? parent, second;
-    if (mode.startsWith('为')) {
-      parent = await choose('选择家长', b.people);
-      if (parent == null) return;
-      final spouses = [
-        for (final e in b.links)
-          if (e.$3 == 0 && (e.$1 == parent.id || e.$2 == parent.id))
-            b.person(e.$1 == parent.id ? e.$2 : e.$1)
-      ];
-      if (spouses.isNotEmpty) {
-        final names = [
-          '仅关联当前家长',
-          for (final (i, x) in spouses.indexed) '${i + 1} · ${x.name}'
-        ];
-        final s = await options('另一位家长', names);
-        if (s == null) return;
-        final i = names.indexOf(s);
-        if (i > 0) second = spouses[i - 1];
-      }
-    }
-    final family = mode == '新建家庭', single = mode == '独立成员';
-    final anchor = parent?.level ?? b.earliest;
-    final data = await form(
-        mode,
-        {
-          if (parent == null) 'level': single ? '成员世代 *' : '家长世代 *',
-          if (family) ...{'a': '家长姓名 *', 'b': '配偶姓名（选填）'},
-          'branch': '所属房支',
-          'rows': single ? '成员名单 *' : '子女名单 *'
-        },
-        initial: {
-          'level': '${anchor + b.offset}',
-          'branch': parent?.info['branch'] ?? '',
-          'rows': scan ?? ''
-        },
-        multi: {'rows'},
-        button: '预览',
-        help:
-            '一人一行，按「姓名，性别，出生日期，备注」填写。仅姓名必填，例如\n陈明，男，1980\n陈芳，女，1982-05\n识别结果请逐条核对后再保存。',
-        validate: (v) {
-      if ((int.tryParse(v['level'] ?? '') ?? 0) < 1) return '世代须为正整数';
-      try {
-        parseRows(v['rows']!);
-      } on FormatException catch (e) {
-        return e.message;
-      }
-      return null;
-    });
-    if (data == null) return;
-    final rows = parseRows(data['rows']!);
-    final seen = b.people.map((x) => x.name).toSet();
-    final preview = [
-      for (final n in [
-        if (family) data['a']!,
-        if ((data['b'] ?? '').isNotEmpty) data['b']!,
-        for (final r in rows) r['name']!
-      ])
-        seen.add(n) ? n : '$n（同名，仍会新建）'
-    ];
-    if (!await confirm('确认新增 ${preview.length} 人？\n${preview.join("、")}'))
-      return;
-    await commit(() {
-      final offset = b.offset;
-      if (b.people.isEmpty || parent == null) b.meta['offset'] = '$offset';
-      final level = int.parse(data['level']!) - offset;
-      Person root(String name) {
-        final x = b.add(name, '')..level = level;
-        x.info = {'branch': data['branch'] ?? '', 'word': b.wordFor(level)};
-        return x;
-      }
-
-      if (family) {
-        parent = root(data['a']!);
-        if ((data['b'] ?? '').isNotEmpty) {
-          second = root(data['b']!);
-          b.connect(parent!, second!, 0);
-        }
-      }
-      for (final row in rows) {
-        final p =
-            single ? root(row['name']!) : b.add(row['name']!, '', parent, 1);
-        p.note = row['note']!;
-        p.info = {
-          'branch': data['branch'] ?? '',
-          'word': b.wordFor(p.level),
-          'gender': row['gender']!,
-          'birth': row['birth']!
-        };
-        if (second != null) b.connect(second!, p, 1);
-      }
-      selected = parent ?? b.people.last;
-      tab = 1;
-    });
-  }
-
-  Future<void> audit() async {
-    final results = issues(book!);
-    final p = await Navigator.push<Person>(
-        context,
-        MaterialPageRoute(
-            builder: (c) => Scaffold(
-                appBar: AppBar(title: Text('族谱检查 · ${results.length} 项')),
-                body: results.isEmpty
-                    ? const Center(child: Text('未发现待核对项目'))
-                    : ListView.builder(
-                        itemCount: results.length,
-                        itemBuilder: (_, i) => ListTile(
-                            title: Text(results[i].$1.name),
-                            subtitle: Text(results[i].$2),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.pop(c, results[i].$1))))));
-    if (p != null) await open(p);
-  }
-
   Future<void> filterPeople() async {
     final b = book!;
     final d = Map.of(filters);
@@ -873,9 +660,8 @@ class _HomeState extends State<Home> {
         );
         if (path != null) toast('备份已导出');
       } else {
-        final result = await FilePicker.platform.pickFiles(withData: true);
-        if (result == null) return;
-        final other = Library.parse(utf8.decode(result.files.single.bytes!));
+        final other = await pickBackup(context);
+        if (other == null) return;
         if (other.books.isEmpty) throw const FormatException();
         if (await confirm('导入 ${other.books.length} 本族谱？会新增副本，保留手机上的原有族谱。')) {
           await commit(() {
@@ -958,107 +744,7 @@ class _HomeState extends State<Home> {
                 open,
               )
             : b != null && tab == 3
-                ? ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.hub_outlined),
-                        title: const Text('亲属关系'),
-                        subtitle: const Text('两人称谓、共同祖先与直系亲属'),
-                        onTap: () => relations(),
-                      ),
-                      const Text('修谱工具', style: ink),
-                      ListTile(
-                          leading: const Icon(Icons.groups_outlined),
-                          title: const Text('家庭与批量录入'),
-                          onTap: () => batchPeople()),
-                      ListTile(
-                          leading: const Icon(Icons.account_tree_outlined),
-                          title: const Text('房支管理'),
-                          onTap: branches),
-                      ListTile(
-                          leading: const Icon(Icons.fact_check_outlined),
-                          title: const Text('族谱检查'),
-                          onTap: audit),
-                      ListTile(
-                          leading: const Icon(Icons.document_scanner_outlined),
-                          title: const Text('老谱识别'),
-                          subtitle: const Text('离线识别中文图片，核对后再录入'),
-                          onTap: () => task(scan)),
-                      const Text('备份与协作', style: ink),
-                      ListTile(
-                          leading: const Icon(Icons.merge),
-                          title: const Text('合并与增量导入'),
-                          onTap: () => task(merge)),
-                      ListTile(
-                          leading: const Icon(Icons.print_outlined),
-                          title: const Text('导出中心'),
-                          subtitle: const Text('高清长图、PDF、Excel 与单谱备份'),
-                          onTap: () => task(publish)),
-                      ListTile(
-                          leading: const Icon(Icons.history),
-                          title: const Text('修谱历史'),
-                          subtitle: const Text('本机自动保留最近 8 次修改前的版本'),
-                          onTap: () => task(revisions)),
-                      const Text('家族文化', style: ink),
-                      for (final kind in ['大事记', '家族相册', '宗祠', '历史文献'])
-                        ListTile(
-                            leading: Icon(kind == '家族相册'
-                                ? Icons.photo_library_outlined
-                                : Icons.auto_stories_outlined),
-                            title: Text(kind),
-                            onTap: () => task(() => culture(kind))),
-                      SwitchListTile(
-                          title: const Text('大字模式'),
-                          value: b.meta['large'] == '1',
-                          onChanged: (v) => commit(() {
-                                b.meta['large'] = v ? '1' : '0';
-                              })),
-                      const Text('族谱管理', style: ink),
-                      ListTile(
-                        leading: const Icon(Icons.edit_note),
-                        title: const Text('族谱资料'),
-                        subtitle: const Text('名称、堂号、祖籍、字辈与家训'),
-                        onTap: settings,
-                      ),
-                      for (final (i, x) in lib.books.indexed)
-                        ListTile(
-                          leading: Icon(
-                            i == index
-                                ? Icons.check_circle
-                                : Icons.menu_book_outlined,
-                            color: pine,
-                          ),
-                          title: Text(x.title),
-                          subtitle: Text('${x.people.length} 人'),
-                          onTap: () => menu('#$i'),
-                        ),
-                      ListTile(
-                        leading: const Icon(Icons.add),
-                        title: const Text('新建族谱'),
-                        onTap: () => menu('新建族谱'),
-                      ),
-                      const Divider(),
-                      const Text('数据管理', style: ink),
-                      for (final e in {
-                        '回收站': Icons.restore_from_trash_outlined,
-                        '导出备份': Icons.file_upload_outlined,
-                        '导入备份': Icons.file_download_outlined,
-                      }.entries)
-                        ListTile(
-                          leading: Icon(e.value),
-                          title: Text(e.key),
-                          trailing: e.key == '回收站'
-                              ? Text('${b.trash.length} 人')
-                              : null,
-                          onTap: () => menu(e.key),
-                        ),
-                      const Text(
-                        '备份包含全部族谱、头像及回收站资料，文件未加密。导入会追加副本。',
-                        style: TextStyle(color: Colors.black54, height: 1.6),
-                      ),
-                    ],
-                  )
+                ? toolsPage(b)
                 : list.isEmpty
                     ? Center(
                         child: Column(

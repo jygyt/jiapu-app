@@ -1,0 +1,149 @@
+part of 'main.dart';
+
+extension ToolsPage on _HomeState {
+  Widget panel(String title, List<Widget> children) => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Material(
+          borderRadius: BorderRadius.circular(18),
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(title, style: ink)),
+            for (final x in children)
+              if (x is Text)
+                Padding(padding: const EdgeInsets.all(16), child: x)
+              else
+                x,
+            const SizedBox(height: 6)
+          ])));
+  Widget toolsPage(Book b) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.hub_outlined),
+            title: const Text('亲属关系'),
+            subtitle: const Text('两人称谓、共同祖先与直系亲属'),
+            onTap: () => relations(),
+          ),
+          panel('修谱工具', [
+            ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('家庭与批量录入'),
+                onTap: () => batchPeople()),
+            ListTile(
+                leading: const Icon(Icons.account_tree_outlined),
+                title: const Text('房支管理'),
+                onTap: branches),
+            ListTile(
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('族谱检查'),
+                onTap: audit),
+            ListTile(
+                leading: const Icon(Icons.document_scanner_outlined),
+                title: const Text('老谱识别'),
+                subtitle: const Text('离线识别中文图片，核对后再录入'),
+                onTap: () => task(scan)),
+            if (b.people.isNotEmpty)
+              ListTile(
+                  leading: const Icon(Icons.family_restroom),
+                  title: const Text('两步近亲图'),
+                  onTap: closeFamily),
+            ListTile(
+                leading: const Icon(Icons.person_search),
+                title: const Text('同谱人物去重'),
+                onTap: () => task(duplicates)),
+            ListTile(
+                leading: const Icon(Icons.link),
+                title: const Text('待处理关系'),
+                onTap: () => task(pending)),
+          ]),
+          panel('备份与协作', [
+            ListTile(
+                leading: const Icon(Icons.receipt_long),
+                title: const Text('操作日志'),
+                onTap: () => task(showLog)),
+            ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('加密备份'),
+                subtitle: const Text('使用「导入备份」打开 .jiapu 文件'),
+                onTap: () => task(encrypted)),
+            ListTile(
+                leading: const Icon(Icons.table_chart_outlined),
+                title: const Text('Excel 导入'),
+                onTap: () => task(excelImport)),
+            ListTile(
+                leading: const Icon(Icons.merge),
+                title: const Text('合并与增量导入'),
+                onTap: () => task(merge)),
+            ListTile(
+                leading: const Icon(Icons.print_outlined),
+                title: const Text('导出中心'),
+                subtitle: const Text('高清长图、PDF、Excel 与单谱备份'),
+                onTap: () => task(publish)),
+            ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('修谱历史'),
+                subtitle: const Text('本机自动保留最近 8 次修改前的版本'),
+                onTap: () => task(revisions)),
+          ]),
+          panel('家族文化', [
+            for (final kind in ['大事记', '家族相册', '宗祠', '历史文献'])
+              ListTile(
+                  leading: Icon(kind == '家族相册'
+                      ? Icons.photo_library_outlined
+                      : Icons.auto_stories_outlined),
+                  title: Text(kind),
+                  onTap: () => task(() => culture(kind))),
+            SwitchListTile(
+                title: const Text('大字模式'),
+                value: b.meta['large'] == '1',
+                onChanged: (v) => commit(() {
+                      b.meta['large'] = v ? '1' : '0';
+                    })),
+          ]),
+          panel('族谱管理', [
+            ListTile(
+              leading: const Icon(Icons.edit_note),
+              title: const Text('族谱资料'),
+              subtitle: const Text('名称、堂号、祖籍、字辈与家训'),
+              onTap: settings,
+            ),
+            for (final (i, x) in lib.books.indexed)
+              ListTile(
+                leading: Icon(
+                  i == index ? Icons.check_circle : Icons.menu_book_outlined,
+                  color: pine,
+                ),
+                title: Text(x.title),
+                subtitle: Text('${x.people.length} 人'),
+                onTap: () => menu('#$i'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.add),
+              title: const Text('新建族谱'),
+              onTap: () => menu('新建族谱'),
+            ),
+          ]),
+          panel('数据管理', [
+            for (final e in {
+              '回收站': Icons.restore_from_trash_outlined,
+              '导出备份': Icons.file_upload_outlined,
+              '导入备份': Icons.file_download_outlined,
+            }.entries)
+              ListTile(
+                leading: Icon(e.value),
+                title: Text(e.key),
+                trailing: e.key == '回收站' ? Text('${b.trash.length} 人') : null,
+                onTap: () => menu(e.key),
+              ),
+            const Text(
+              '普通 JSON 备份为明文。加密备份请在备份与协作中创建，两者均可从这里导入。',
+              style: TextStyle(color: Colors.black54, height: 1.6),
+            ),
+          ]),
+        ],
+      );
+}

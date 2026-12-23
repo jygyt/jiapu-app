@@ -140,6 +140,22 @@ class MergePlan {
         }
       }
     }
+    for (final p in ids.values) {
+      if (p.info['state'] != '已故') {
+        for (final k in ['death', 'grave', 'lunarDeath']) {
+          if ((p.info[k] ?? '').isNotEmpty) {
+            skipped.add('${p.name} 生存状态与逝世资料冲突，保留本地生卒信息');
+            final original = base.person(p.id);
+            for (final field in ['state', 'death', 'grave', 'lunarDeath']) {
+              p.info.remove(field);
+              if (original.info.containsKey(field))
+                p.info[field] = original.info[field]!;
+            }
+            break;
+          }
+        }
+      }
+    }
     for (final x in fresh) {
       final p = Person(x.name, x.level + shift, note: x.note, key: x.id)
         ..info = Map.of(x.info)

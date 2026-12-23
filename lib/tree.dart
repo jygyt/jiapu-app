@@ -97,47 +97,61 @@ class _TreeState extends State<Tree> {
                 boundaryMargin: const EdgeInsets.all(double.infinity),
                 child: SizedBox.fromSize(
                   size: layout.size,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: Lines(book, layout, active),
-                        ),
-                      ),
-                      for (final p in book.people)
-                        if (pos.containsKey(p.id))
-                          Positioned(
-                            left: pos[p.id]!.dx - 62,
-                            top: pos[p.id]!.dy - 50,
-                            width: 124,
-                            height: 100,
-                            child: MemberTile(
-                              p,
-                              p.level + origin,
-                              p == target,
-                              p == me,
-                              highlight && !active.contains(p.id),
-                              () => widget.open(p),
-                              () => jump(p),
-                            ),
+                  child: AnimatedBuilder(
+                    animation: camera,
+                    builder: (_, child) {
+                      final bounds = Rect.fromPoints(
+                              camera.toScene(Offset.zero),
+                              camera.toScene(Offset(c.maxWidth, c.maxHeight)))
+                          .inflate(128);
+                      final tiny = camera.value.getMaxScaleOnAxis() < 0.25 &&
+                          book.people.length > 100;
+                      return Stack(children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: Lines(book, layout, active),
                           ),
-                      for (final f in layout.visible)
-                        if (f.children.isNotEmpty)
-                          Positioned(
-                            left: pos[f.members.last]!.dx + 17,
-                            top: pos[f.members.last]!.dy + 44,
-                            child: IconButton.filledTonal(
-                              tooltip: folded.contains(f.key) ? '展开后代' : '折叠后代',
-                              onPressed: () => toggle(f),
-                              icon: Icon(
-                                folded.contains(f.key)
-                                    ? Icons.add
-                                    : Icons.remove,
-                                size: 18,
+                        ),
+                        for (final p in book.people)
+                          if (pos.containsKey(p.id) &&
+                              bounds.contains(pos[p.id]!) &&
+                              (!tiny || p == target))
+                            Positioned(
+                              left: pos[p.id]!.dx - 62,
+                              top: pos[p.id]!.dy - 50,
+                              width: 124,
+                              height: 100,
+                              child: MemberTile(
+                                p,
+                                p.level + origin,
+                                p == target,
+                                p == me,
+                                highlight && !active.contains(p.id),
+                                () => widget.open(p),
+                                () => jump(p),
                               ),
                             ),
-                          ),
-                    ],
+                        for (final f in layout.visible)
+                          if (!tiny &&
+                              f.children.isNotEmpty &&
+                              bounds.contains(pos[f.members.last]!))
+                            Positioned(
+                              left: pos[f.members.last]!.dx + 17,
+                              top: pos[f.members.last]!.dy + 44,
+                              child: IconButton.filledTonal(
+                                tooltip:
+                                    folded.contains(f.key) ? '展开后代' : '折叠后代',
+                                onPressed: () => toggle(f),
+                                icon: Icon(
+                                  folded.contains(f.key)
+                                      ? Icons.add
+                                      : Icons.remove,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                      ]);
+                    },
                   ),
                 ),
               ),
@@ -311,6 +325,12 @@ class Lines extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final pos = layout.points;
+    if (book.people.length > 100) {
+      final dots = Paint()..color = pine;
+      for (final center in pos.values) {
+        canvas.drawCircle(center, 12, dots);
+      }
+    }
     final pen = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
