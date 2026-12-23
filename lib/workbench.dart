@@ -24,6 +24,11 @@ extension Workbench on _HomeState {
             : mode.endsWith('PDF')
                 ? 'pdf'
                 : 'png';
+    String? paper;
+    if(format=='pdf'){
+      paper=await options('印刷尺寸',['A4','A3']);
+      if(paper==null)return;
+    }
     var data = b;
     bool hide = true;
     if (!backup) {
@@ -65,7 +70,7 @@ extension Workbench on _HomeState {
             utf8.encode((Library()..books.add(data)).backup())),
         'xlsx' => pub.excel(),
         'png' => await pub.png(),
-        _ => await pub.document(mode.startsWith('传统'))
+        _ => await pub.document(mode.startsWith('传统'),a3:paper=='A3')
       };
       final path = await FilePicker.platform.saveFile(
           fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.$format',
