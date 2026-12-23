@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'book.dart';
 import 'layout.dart';
+import 'kin.dart';
 
 const pine = Color(0xff185849);
 const seal = Color(0xffb14833);
@@ -23,11 +24,14 @@ class _TreeState extends State<Tree> {
   final camera = TransformationController();
   final folded = <String>{};
   bool highlight = false;
+  bool mini = false;
+  Person? destination;
   bool showCare = true;
   @override
   void didUpdateWidget(Tree oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focus != widget.focus || oldWidget.book != widget.book) {
+      destination = null;
       target = widget.focus;
       folded.clear();
       recenter = true;
@@ -52,13 +56,17 @@ class _TreeState extends State<Tree> {
     final origin = book.offset;
     final pos = layout.points;
 
-    final active = highlight ? layout.lineage(target.id) : <String>{};
+    final kin = destination == null ? null : Kin(book);
+    final route = kin?.path(target, destination!) ?? <Person>[];
+    final active =
+        highlight ? layout.lineage(target.id) : route.map((x) => x.id).toSet();
     final me = book.me;
     return LayoutBuilder(
       builder: (context, c) {
         void jump(Person p) {
           setState(() {
             if (!pos.containsKey(p.id)) folded.clear();
+            destination = null;
             target = p;
             recenter = true;
           });
@@ -89,6 +97,7 @@ class _TreeState extends State<Tree> {
           final anchor = f.members.last;
           final old = pos[anchor]!;
           setState(() {
+            destination = null;
             if (!folded.add(f.key)) folded.remove(f.key);
             final next = Pedigree(book, folded);
             if (!next.points.containsKey(target.id))
@@ -140,7 +149,7 @@ class _TreeState extends State<Tree> {
                                 p.level + origin,
                                 p == target,
                                 p == me,
-                                highlight && !active.contains(p.id),
+                                active.isNotEmpty && !active.contains(p.id),
                                 () => widget.open(p),
                                 () => jump(p),
                               ),
@@ -174,7 +183,11 @@ class _TreeState extends State<Tree> {
               top: 8,
               left: 12,
               child: Chip(
-                label: Text('${pos.length} / ${book.people.length} 人'),
+                label: AnimatedBuilder(
+                    animation: camera,
+                    builder: (_, __) => Text(
+                        '${pos.length}人 · ${(camera.value.getMaxScaleOnAxis() * 100).toStringAsFixed(0)}%',
+                        style: const TextStyle(fontSize: 12))),
               ),
             ),
             Positioned(
@@ -183,7 +196,10 @@ class _TreeState extends State<Tree> {
               child: FilterChip(
                 selected: highlight,
                 label: const Text('直系高亮'),
-                onSelected: (v) => setState(() => highlight = v),
+                onSelected: (v) => setState(() {
+                  destination = null;
+                  highlight = v;
+                }),
               ),
             ),
             if (care.isNotEmpty)
@@ -198,6 +214,146 @@ class _TreeState extends State<Tree> {
                   onSelected: (v) => setState(() => showCare = v),
                 ),
               ),
+            Positioned(
+                right: 12,
+                top: 62,
+                child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                          tooltip: '查找与路径',
+                          icon: const Icon(Icons.search),
+                          onPressed: () async {
+                            var q = '';
+                            final choice = await showModalBottomSheet<
+                                    (Person, bool)>(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (m) =>
+                                    StatefulBuilder(builder: (m, refresh) {
+                                      final results = book.people
+                                          .where((p) =>
+                                              p.name.contains(q) ||
+                                              (p.info['alias'] ?? '')
+                                                  .contains(q))
+                                          .toList();
+                                      return Padding(
+                                          padding: EdgeInsets.only(
+                                              bottom: MediaQuery.viewInsetsOf(m)
+                                                  .bottom),
+                                          child: FractionallySizedBox(
+                                              heightFactor: .8,
+                                              child: Column(children: [
+                                                Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            16),
+                                                    child: TextField(
+                                                        autofocus: true,
+                                                        decoration: InputDecoration(
+                                                            labelText:
+                                                                '搜索姓名 · 从${target.name}查看路径'),
+                                                        onChanged: (s) =>
+                                                            refresh(() =>
+                                                                q = s.trim()))),
+                                                Expanded(
+                                                    child: ListView.builder(
+                                                        itemCount:
+                                                            results.length,
+                                                        itemBuilder: (_, i) {
+                                                          final p = results[i];
+                                                          return ListTile(
+                                                              title:
+                                                                  Text(p.name),
+                                                              subtitle: Text(
+                                                                  '第 ${p.level + origin} 世  ${p.info["branch"] ?? ""}  ${p.info["birth"] ?? ""}'),
+                                                              onTap: () =>
+                                                                  Navigator.pop(
+                                                                      m, (
+                                                                    p,
+                                                                    false
+                                                                  )),
+                                                              trailing: TextButton(
+                                                                  onPressed: () =>
+                                                                      Navigator
+                                                                          .pop(
+                                                                              m,
+                                                                              (
+                                                                            p,
+                                                                            true
+                                                                          )),
+                                                                  child: const Text(
+                                                                      '看路径')));
+                                                        }))
+                                              ])));
+                                    }));
+                            if (choice == null || !mounted) return;
+                            if (!choice.$2) {
+                              jump(choice.$1);
+                              return;
+                            }
+                            if (Kin(book).path(target, choice.$1).isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('未找到关联')));
+                              return;
+                            }
+                            setState(() {
+                              folded.clear();
+                              destination = choice.$1;
+                              highlight = false;
+                              showCare = true;
+                              fit = true;
+                            });
+                          }),
+                      IconButton(
+                          tooltip: '小地图',
+                          icon: Icon(mini ? Icons.map : Icons.map_outlined),
+                          onPressed: () => setState(() => mini = !mini))
+                    ]))),
+            if (mini)
+              Positioned(
+                  right: 12,
+                  bottom: destination == null ? 78 : 138,
+                  child: GestureDetector(
+                      onTapDown: (d) {
+                        final point = Offset(
+                            d.localPosition.dx * layout.size.width / 140,
+                            d.localPosition.dy * layout.size.height / 90);
+                        final scale = camera.value.getMaxScaleOnAxis();
+                        camera.value = Matrix4.translationValues(
+                            c.maxWidth / 2 - point.dx * scale,
+                            c.maxHeight / 2 - point.dy * scale,
+                            0)
+                          ..scaleByDouble(scale, scale, 1, 1);
+                      },
+                      child: CustomPaint(
+                          size: const Size(140, 90),
+                          painter: MiniMap(layout, camera, c.biggest)))),
+            if (destination != null)
+              Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 78,
+                  child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      child: Row(children: [
+                        Expanded(
+                            child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Text(
+                                    '  ${kin!.label(route)}  ·  ${route.map((p) => p.name).join(" → ")}',
+                                    style: const TextStyle(color: pine)))),
+                        IconButton(
+                            tooltip: '退出路径',
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(() {
+                                  destination = null;
+                                  recenter = true;
+                                }))
+                      ]))),
             Positioned(
               bottom: 10,
               left: 12,
@@ -254,6 +410,38 @@ class _TreeState extends State<Tree> {
       },
     );
   }
+}
+
+class MiniMap extends CustomPainter {
+  final Pedigree layout;
+  final TransformationController camera;
+  final Size viewport;
+  MiniMap(this.layout, this.camera, this.viewport) : super(repaint: camera);
+  @override
+  void paint(Canvas c, Size s) {
+    final frame = Offset.zero & s;
+    c.drawRect(frame, Paint()..color = Colors.white);
+    final x = s.width / layout.size.width, y = s.height / layout.size.height;
+    Offset project(Offset p) => Offset(p.dx * x, p.dy * y);
+    final dot = Paint()..color = pine;
+    for (final p in layout.points.values) {
+      c.drawCircle(project(p), 1.6, dot);
+    }
+    final rect = Rect.fromPoints(project(camera.toScene(Offset.zero)),
+        project(camera.toScene(viewport.bottomRight(Offset.zero))));
+    c.save();
+    c.clipRect(frame);
+    c.drawRect(
+        rect.inflate(1),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = seal
+          ..strokeWidth = 2);
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(MiniMap old) => true;
 }
 
 class MemberTile extends StatelessWidget {

@@ -190,8 +190,35 @@ class Kin {
           sex(b, '岳父', '岳母', '配偶的父母'),
           '配偶的父母',
         );
+      case 'UUU':
+        return sex(b, '曾祖父', '曾祖母', '曾祖辈');
+      case 'UUUU':
+        return sex(b, '高祖父', '高祖母', '高祖辈');
+      case 'DDD':
+        return sex(b, '曾孙', '曾孙女', '曾孙辈');
+      case 'DDDD':
+        return sex(b, '玄孙', '玄孙女', '玄孙辈');
+      case 'UDS':
+        final s = senior(p[2], a);
+        return sex(
+            p[2],
+            s == 1
+                ? '嫂子'
+                : s == -1
+                    ? '弟媳'
+                    : '兄弟的配偶',
+            s == 1
+                ? '姐夫'
+                : s == -1
+                    ? '妹夫'
+                    : '姐妹的配偶',
+            '兄弟姐妹的配偶');
+      case 'UUDS':
+        if (side == '男' && p[3].info['gender'] == '女') return '姑父';
+        if (side == '女') return sex(p[3], '舅母', '姨父', '母亲兄弟姐妹的配偶');
+        return '父母兄弟姐妹的配偶';
       case 'DS':
-        return '子女的配偶';
+        return sex(p[1], '儿媳', '女婿', '子女的配偶');
       case 'DU':
         return '共同家长';
     }

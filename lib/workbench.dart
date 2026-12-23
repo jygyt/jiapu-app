@@ -140,7 +140,9 @@ extension Workbench on _HomeState {
     final pick = await options('本机历史 · 选择修改前的版本', names);
     if (pick == null) return;
     final snap = await store.snapshot(stamps[names.indexOf(pick)]);
-    if(!await confirm('快照读取成功。恢复时只会新增副本。\n${snap.preview()}\n\n当前资料\n${lib.preview()}'))return;
+    if (!await confirm(
+        '快照读取成功。恢复时只会新增副本。\n${snap.preview()}\n\n当前资料\n${lib.preview()}'))
+      return;
     final books = [
       for (final (i, b) in snap.books.indexed)
         '${i + 1} · ${b.title}（${b.people.length} 人）'

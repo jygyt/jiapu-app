@@ -215,7 +215,7 @@ class Overview extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
           ),
         ),
-        if(dashboard!=null)dashboard!,
+        if (dashboard != null) dashboard!,
         const SizedBox(height: 18),
         Row(
           children: [

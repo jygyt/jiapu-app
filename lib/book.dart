@@ -103,7 +103,10 @@ class Book {
           if ((p.info['branch'] ?? '').isNotEmpty) p.info['branch']!
       };
   Map<String, String> suggest(Person? base, int delta) => {
-        if (base != null && delta == 1) ...{'branch': base.info['branch'] ?? '','native':base.info['native']??''},
+        if (base != null && delta == 1) ...{
+          'branch': base.info['branch'] ?? '',
+          'native': base.info['native'] ?? ''
+        },
         'word': wordFor((base?.level ?? 0) + delta)
       };
 

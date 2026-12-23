@@ -281,35 +281,50 @@ class _HomeState extends State<Home> {
         toast('请先在族谱资料调整起始世代');
         return;
       }
-      final store=widget.store;
-      final key=jsonEncode([index,person?.id,base?.id,delta]);
-      final saved=await store?.draft(key);
-      if(!mounted)return;
-      Map<String,String>? draft;
-      if(saved!=null){
-        final choice=await options('发现本机草稿 · ${saved["name"]??title}',['继续填写','丢弃草稿']);
-        if(choice==null)return;
-        if(choice=='继续填写'){draft=saved;}else{await store!.saveDraft(key,null);}
+      final store = widget.store;
+      final key = jsonEncode([index, person?.id, base?.id, delta]);
+      final saved = await store?.draft(key);
+      if (!mounted) return;
+      Map<String, String>? draft;
+      if (saved != null) {
+        final choice = await options(
+            '发现本机草稿 · ${saved["name"] ?? title}', ['继续填写', '丢弃草稿']);
+        if (choice == null) return;
+        if (choice == '继续填写') {
+          draft = saved;
+        } else {
+          await store!.saveDraft(key, null);
+        }
       }
-      var pending=Future<void>.value();
-      void write(Map<String,String>? data){
-        pending=pending.then((_)=>store!.saveDraft(key,data)).catchError((Object e){if(mounted)toast('草稿写入失败，请及时保存');});
+      var pending = Future<void>.value();
+      void write(Map<String, String>? data) {
+        pending = pending
+            .then((_) => store!.saveDraft(key, data))
+            .catchError((Object e) {
+          if (mounted) toast('草稿写入失败，请及时保存');
+        });
       }
-      if(!mounted)return;
+
+      if (!mounted) return;
       final data = await Navigator.push<Map<String, String>>(
         context,
         MaterialPageRoute(
             builder: (_) => ProfileEditor(title, person,
-                draft:draft,onDraft:store==null?null:write,repeatable:base!=null&&delta==1,
+                draft: draft,
+                onDraft: store == null ? null : write,
+                repeatable: base != null && delta == 1,
                 defaults:
                     person == null ? book!.suggest(base, delta) : const {},
                 branches: book!.branches)),
       );
       await pending;
-      if (data == null||!mounted) return;
-      final again=data.remove('_again')=='1';
-      if(person==null&&book!.people.any((p)=>p.name==data['name']&&p.level==(base?.level??0)+delta)){
-        if(!await confirm('同世代已有同名成员「${data["name"]}」，确认仍要新增？'))return;
+      if (data == null || !mounted) return;
+      final again = data.remove('_again') == '1';
+      if (person == null &&
+          book!.people.any((p) =>
+              p.name == data['name'] &&
+              p.level == (base?.level ?? 0) + delta)) {
+        if (!await confirm('同世代已有同名成员「${data["name"]}」，确认仍要新增？')) return;
       }
       Person? second;
       if (base != null && delta == 1) {
@@ -340,7 +355,7 @@ class _HomeState extends State<Home> {
           if (choice >= 0) second = spouses[choice];
         }
       }
-      final current=book!;
+      final current = book!;
       await commit(() {
         final name = data.remove('name')!, note = data.remove('note')!;
         final p = person ?? book!.add(name, note, base, delta);
@@ -351,9 +366,13 @@ class _HomeState extends State<Home> {
         selected = p;
         tab = 1;
       });
-      if(!mounted||book!=current)return;
-      if(store!=null){write(null);await pending;}
-      if(again&&mounted&&book==current)await edit(title,base:base,delta:delta);
+      if (!mounted || book != current) return;
+      if (store != null) {
+        write(null);
+        await pending;
+      }
+      if (again && mounted && book == current)
+        await edit(title, base: base, delta: delta);
       return;
     }
     var name = '';
@@ -748,7 +767,9 @@ class _HomeState extends State<Home> {
                     ? '首页'
                     : tab == 3
                         ? '传承'
-                        : tab==4?'更多':b.title,
+                        : tab == 4
+                            ? '更多'
+                            : b.title,
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
@@ -784,109 +805,112 @@ class _HomeState extends State<Home> {
                 addRelative,
                 () => setState(() => tab = 2),
                 open,
-                dashboard:dashboard(b),
+                dashboard: dashboard(b),
               )
-            : b!=null && tab==3?heritage(b)
-            : b != null && tab == 4
-                ? toolsPage(b)
-                : list.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.account_tree_outlined,
-                              size: 58,
-                              color: pine,
-                            ),
-                            const SizedBox(height: 22),
-                            Text(
-                              b == null ? '从一本家谱开始' : '从自己或一位先祖开始',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 20),
-                            FilledButton.icon(
-                              icon: const Icon(Icons.add),
-                              onPressed: () => b == null
-                                  ? edit('新建族谱', create: true)
-                                  : edit('添加第一位成员'),
-                              label: Text(b == null ? '新建族谱' : '添加第一位成员'),
-                            ),
-                            if (b == null)
-                              TextButton(
-                                onPressed: () => menu('导入备份'),
-                                child: const Text('从备份导入'),
-                              ),
-                          ],
-                        ),
-                      )
-                    : tab == 1
-                        ? Tree(
-                            b!,
-                            selected ?? b.me ?? list.first,
-                            open,
-                            key: ValueKey((
-                              b,
-                              selected,
-                              list.length,
-                              b.links.length,
-                              b.me
-                            )),
-                          )
-                        : Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: TextField(
-                                  key: ValueKey((b, list.length)),
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(Icons.search),
-                                    hintText: '姓名、籍贯、房支、字辈或出生年',
-                                  ),
-                                  onChanged: (s) =>
-                                      setState(() => query = s.trim()),
+            : b != null && tab == 3
+                ? heritage(b)
+                : b != null && tab == 4
+                    ? toolsPage(b)
+                    : list.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 58,
+                                  color: pine,
                                 ),
-                              ),
-                              Expanded(
-                                child: matches.isEmpty
-                                    ? const Center(child: Text('没有找到匹配的成员'))
-                                    : ListView.builder(
-                                        itemCount: matches.length,
-                                        itemBuilder: (_, i) {
-                                          final p = matches[i];
-                                          return ListTile(
-                                            leading: portrait(
-                                                p.name, p.info["avatar"]),
-                                            title: Text(p.name),
-                                            subtitle: Text(
-                                              [
-                                                '第 ${origin + p.level} 世',
-                                                p.info['branch'],
-                                                p.info['birth'],
-                                                summary(p)
-                                              ]
-                                                  .whereType<String>()
-                                                  .where((v) => v.isNotEmpty)
-                                                  .join(' · '),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            onTap: () => open(p),
-                                            trailing: IconButton(
-                                              icon:
-                                                  const Icon(Icons.my_location),
-                                              onPressed: () => setState(() {
-                                                selected = p;
-                                                tab = 1;
-                                                query = '';
-                                              }),
-                                            ),
-                                          );
-                                        },
+                                const SizedBox(height: 22),
+                                Text(
+                                  b == null ? '从一本家谱开始' : '从自己或一位先祖开始',
+                                  style: Theme.of(context).textTheme.titleLarge,
+                                ),
+                                const SizedBox(height: 20),
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.add),
+                                  onPressed: () => b == null
+                                      ? edit('新建族谱', create: true)
+                                      : edit('添加第一位成员'),
+                                  label: Text(b == null ? '新建族谱' : '添加第一位成员'),
+                                ),
+                                if (b == null)
+                                  TextButton(
+                                    onPressed: () => menu('导入备份'),
+                                    child: const Text('从备份导入'),
+                                  ),
+                              ],
+                            ),
+                          )
+                        : tab == 1
+                            ? Tree(
+                                b!,
+                                selected ?? b.me ?? list.first,
+                                open,
+                                key: ValueKey((
+                                  b,
+                                  selected,
+                                  list.length,
+                                  b.links.length,
+                                  b.me
+                                )),
+                              )
+                            : Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: TextField(
+                                      key: ValueKey((b, list.length)),
+                                      decoration: const InputDecoration(
+                                        prefixIcon: Icon(Icons.search),
+                                        hintText: '姓名、籍贯、房支、字辈或出生年',
                                       ),
+                                      onChanged: (s) =>
+                                          setState(() => query = s.trim()),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: matches.isEmpty
+                                        ? const Center(child: Text('没有找到匹配的成员'))
+                                        : ListView.builder(
+                                            itemCount: matches.length,
+                                            itemBuilder: (_, i) {
+                                              final p = matches[i];
+                                              return ListTile(
+                                                leading: portrait(
+                                                    p.name, p.info["avatar"]),
+                                                title: Text(p.name),
+                                                subtitle: Text(
+                                                  [
+                                                    '第 ${origin + p.level} 世',
+                                                    p.info['branch'],
+                                                    p.info['birth'],
+                                                    summary(p)
+                                                  ]
+                                                      .whereType<String>()
+                                                      .where(
+                                                          (v) => v.isNotEmpty)
+                                                      .join(' · '),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                onTap: () => open(p),
+                                                trailing: IconButton(
+                                                  icon: const Icon(
+                                                      Icons.my_location),
+                                                  onPressed: () => setState(() {
+                                                    selected = p;
+                                                    tab = 1;
+                                                    query = '';
+                                                  }),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
         bottomNavigationBar: b == null
             ? null
             : NavigationBar(
@@ -908,7 +932,8 @@ class _HomeState extends State<Home> {
                     icon: Icon(Icons.people_outline),
                     label: '成员',
                   ),
-                  NavigationDestination(icon:Icon(Icons.auto_stories_outlined),label:'传承'),
+                  NavigationDestination(
+                      icon: Icon(Icons.auto_stories_outlined), label: '传承'),
                   NavigationDestination(
                     icon: Icon(Icons.grid_view_outlined),
                     label: '更多',
