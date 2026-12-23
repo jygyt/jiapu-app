@@ -62,8 +62,11 @@ class ProfileEditor extends StatefulWidget {
   final String title;
   final Map<String, String> defaults;
   final Set<String> branches;
+  final Map<String,String>? draft;
+  final ValueChanged<Map<String,String>?>? onDraft;
+  final bool repeatable;
   const ProfileEditor(this.title, this.person,
-      {super.key, this.defaults = const {}, this.branches = const {}});
+      {super.key,this.onDraft,this.draft,this.repeatable=false, this.defaults = const {}, this.branches = const {}});
   @override
   State<ProfileEditor> createState() => _Editor();
 }
@@ -74,10 +77,16 @@ class _Editor extends State<ProfileEditor> {
     'note': widget.person?.note ?? '',
     ...widget.defaults,
     ...?widget.person?.info,
+    ...?widget.draft,
   };
   int branchRevision = 0;
   bool picking = false;
-  bool dirty = false;
+  late bool dirty = widget.draft!=null;
+  bool again=false;
+  void changed(){
+    dirty=true;
+    widget.onDraft?.call(Map.of(f));
+  }
   void message(String s) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(s)));
@@ -105,7 +114,7 @@ class _Editor extends State<ProfileEditor> {
       desc.dispose();
       buffer.dispose();
       if (mounted)
-        setState(() => f['avatar'] = base64Encode(data!.buffer.asUint8List()));
+        setState(() {f['avatar'] = base64Encode(data!.buffer.asUint8List());changed();});
     } catch (_) {
       if (mounted) message('无法读取头像，请换一张图片');
     } finally {
@@ -130,6 +139,7 @@ class _Editor extends State<ProfileEditor> {
       message(error);
       return;
     }
+    if(again)result['_again']='1';
     Navigator.pop(context, result);
   }
 
@@ -140,8 +150,7 @@ class _Editor extends State<ProfileEditor> {
         minLines: lines,
         maxLines: lines == 1 ? 1 : null,
         onChanged: (s) => setState(() {
-          dirty = true;
-          f[k] = s.trim();
+          f[k] = s.trim();changed();
         }),
         decoration: InputDecoration(
           labelText: label,
@@ -169,8 +178,7 @@ class _Editor extends State<ProfileEditor> {
                   label: Text(v),
                   selected: (f[k] ?? '未知') == v,
                   onSelected: (_) => setState(() {
-                    dirty = true;
-                    f[k] = v;
+                    f[k] = v;changed();
                   }),
                 ),
             ],
@@ -206,18 +214,20 @@ class _Editor extends State<ProfileEditor> {
         canPop: !dirty,
         onPopInvokedWithResult: (popped, _) async {
           if (popped || !dirty) return;
-          final leave = await showDialog<bool>(
+          final leave = await showDialog<Object>(
               context: context,
               builder: (c) =>
                   AlertDialog(title: const Text('放弃未保存的修改？'), actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(c),
                         child: const Text('继续编辑')),
+                    if(widget.onDraft!=null)TextButton(onPressed:()=>Navigator.pop(c,'keep'),child:const Text('保留草稿退出')),
                     TextButton(
                         onPressed: () => Navigator.pop(c, true),
                         child: const Text('放弃修改'))
                   ]));
-          if (leave == true && mounted) Navigator.pop(context);
+          if(leave==true)widget.onDraft?.call(null);
+          if ((leave==true||leave=='keep') && mounted) Navigator.pop(context);
         },
         child: Scaffold(
           appBar: AppBar(
@@ -246,13 +256,14 @@ class _Editor extends State<ProfileEditor> {
                       if (f.containsKey('avatar'))
                         IconButton(
                           tooltip: '移除头像',
-                          onPressed: () => setState(() => f.remove('avatar')),
+                          onPressed: () => setState(() {f.remove('avatar');changed();}),
                           icon: const Icon(Icons.close),
                         ),
                     ],
                   ),
                   section('基本信息'),
                   field('name', '姓名 *'),
+                  if(widget.repeatable)CheckboxListTile(contentPadding:EdgeInsets.zero,value:again,onChanged:(v)=>setState(()=>again=v??false),title:const Text('保存后继续添加同一人的子女')),
                   choice('gender', '性别', ['男', '女', '未知']),
                   Row(
                     children: [
@@ -273,9 +284,8 @@ class _Editor extends State<ProfileEditor> {
                         ActionChip(
                             label: Text(branch),
                             onPressed: () => setState(() {
-                                  dirty = true;
                                   branchRevision++;
-                                  f['branch'] = branch;
+                                  f['branch'] = branch;changed();
                                 }))
                     ]),
                   section('生卒信息'),

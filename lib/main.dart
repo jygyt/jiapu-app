@@ -281,15 +281,36 @@ class _HomeState extends State<Home> {
         toast('请先在族谱资料调整起始世代');
         return;
       }
+      final store=widget.store;
+      final key=jsonEncode([index,person?.id,base?.id,delta]);
+      final saved=await store?.draft(key);
+      if(!mounted)return;
+      Map<String,String>? draft;
+      if(saved!=null){
+        final choice=await options('发现本机草稿 · ${saved["name"]??title}',['继续填写','丢弃草稿']);
+        if(choice==null)return;
+        if(choice=='继续填写'){draft=saved;}else{await store!.saveDraft(key,null);}
+      }
+      var pending=Future<void>.value();
+      void write(Map<String,String>? data){
+        pending=pending.then((_)=>store!.saveDraft(key,data)).catchError((Object e){if(mounted)toast('草稿写入失败，请及时保存');});
+      }
+      if(!mounted)return;
       final data = await Navigator.push<Map<String, String>>(
         context,
         MaterialPageRoute(
             builder: (_) => ProfileEditor(title, person,
+                draft:draft,onDraft:store==null?null:write,repeatable:base!=null&&delta==1,
                 defaults:
                     person == null ? book!.suggest(base, delta) : const {},
                 branches: book!.branches)),
       );
-      if (data == null) return;
+      await pending;
+      if (data == null||!mounted) return;
+      final again=data.remove('_again')=='1';
+      if(person==null&&book!.people.any((p)=>p.name==data['name']&&p.level==(base?.level??0)+delta)){
+        if(!await confirm('同世代已有同名成员「${data["name"]}」，确认仍要新增？'))return;
+      }
       Person? second;
       if (base != null && delta == 1) {
         final spouses = [
@@ -319,6 +340,7 @@ class _HomeState extends State<Home> {
           if (choice >= 0) second = spouses[choice];
         }
       }
+      final current=book!;
       await commit(() {
         final name = data.remove('name')!, note = data.remove('note')!;
         final p = person ?? book!.add(name, note, base, delta);
@@ -329,6 +351,9 @@ class _HomeState extends State<Home> {
         selected = p;
         tab = 1;
       });
+      if(!mounted||book!=current)return;
+      if(store!=null){write(null);await pending;}
+      if(again&&mounted&&book==current)await edit(title,base:base,delta:delta);
       return;
     }
     var name = '';
