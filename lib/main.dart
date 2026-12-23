@@ -1,3 +1,4 @@
+import 'calendar.dart';
 import 'vault.dart';
 import 'recovery.dart';
 import 'importer.dart';
@@ -23,6 +24,7 @@ import 'book.dart';
 import 'tree.dart';
 part 'workbench.dart';
 part 'tools20.dart';
+part 'reader.dart';
 part 'tools_page.dart';
 part 'entry_tools.dart';
 

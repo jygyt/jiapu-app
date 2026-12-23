@@ -94,6 +94,8 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(revisions)),
           ]),
           panel('家族文化', [
+            ListTile(leading:const Icon(Icons.event_outlined),title:const Text('近期纪念日'),subtitle:const Text('生日、忌日与年龄分布'),onTap:()=>task(()=>calendarPage(false))),
+            ListTile(leading:const Icon(Icons.timeline),title:const Text('家族时间轴'),onTap:()=>task(()=>calendarPage(true))),
             for (final kind in ['大事记', '家族相册', '宗祠', '历史文献','族谱序言','迁徙记','墓葬档案','祭祖记录'])
               ListTile(
                   leading: Icon(kind == '家族相册'
