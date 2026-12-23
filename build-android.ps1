@@ -11,6 +11,17 @@ try {
  if ($LASTEXITCODE) {throw 'pub get failed'}
  flutter test --no-pub
  if ($LASTEXITCODE) {throw 'Tests failed'}
+ $manifest = Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)\+(\d+)'
+ if (!$manifest) {throw 'Missing app version'}
+ $props = (Resolve-Path android/local.properties).Path
+ $raw = [IO.File]::ReadAllText($props)
+ foreach ($item in @(@('versionName',1),@('versionCode',2))) {
+   $key = 'flutter.' + $item[0]
+   $pattern = '(?m)^' + [regex]::Escape($key) + '=[^\r\n]*'
+   $value = $key + '=' + $manifest.Matches[0].Groups[$item[1]].Value
+   if ($raw -match $pattern) { $raw = $raw -replace $pattern,$value } else { $raw += "`n$value`n" }
+ }
+ [IO.File]::WriteAllText($props,$raw)
  & C:\opt\gradle-9.5.0\bin\gradle.bat -p android assembleDebug --max-workers=4
  if ($LASTEXITCODE) {throw 'Android build failed'}
  $versionLine = Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)\+(\d+)'

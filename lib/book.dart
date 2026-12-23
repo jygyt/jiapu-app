@@ -153,17 +153,22 @@ class Book {
 class Library {
   final books = <Book>[];
   String encode() => jsonEncode({'version': 3, 'books': books});
-  String backup(){
-    final root=jsonDecode(encode());
-    root['sha256']=sha256.convert(utf8.encode(jsonEncode(root))).toString();
+  String backup() {
+    final root = jsonDecode(encode());
+    root['sha256'] = sha256.convert(utf8.encode(jsonEncode(root))).toString();
     return jsonEncode(root);
   }
-  String preview()=>books.map((b)=>'${b.title} · ${b.people.length} 人，${b.links.length} 条关系，${b.people.where((p)=>p.info.containsKey("avatar")).length} 张头像，回收站 ${b.trash.length} 人').join('\n');
+
+  String preview() => books
+      .map((b) =>
+          '${b.title} · ${b.people.length} 人，${b.links.length} 条关系，${b.people.where((p) => p.info.containsKey("avatar")).length} 张头像，回收站 ${b.trash.length} 人')
+      .join('\n');
   static Library parse(String data) {
     final root = jsonDecode(data);
-    if(root.containsKey('sha256')){
-      final expected=root.remove('sha256');
-      if(expected!=sha256.convert(utf8.encode(jsonEncode(root))).toString()) throw const FormatException('备份校验失败，文件可能已损坏');
+    if (root.containsKey('sha256')) {
+      final expected = root.remove('sha256');
+      if (expected != sha256.convert(utf8.encode(jsonEncode(root))).toString())
+        throw const FormatException('备份校验失败，文件可能已损坏');
     }
     if (![1, 2, 3].contains(root['version'])) throw const FormatException();
     final lib = Library();
@@ -191,7 +196,8 @@ class Library {
         ids[p.id] = p.level;
         (deleted.contains(p.id) ? b.trash : b.people).add(p);
       }
-      if(!ids.keys.toSet().containsAll(deleted)) throw const FormatException('回收站记录不完整');
+      if (!ids.keys.toSet().containsAll(deleted))
+        throw const FormatException('回收站记录不完整');
       for (final row in item['links'] as List) {
         final (String, String, int) e = (row[0], row[1], row[2]);
         if (e.$1 == e.$2 ||

@@ -124,30 +124,45 @@ extension Tools20 on _HomeState {
         await choose(spouse ? '选择配偶' : '选择${p.name}的非生亲家长', candidates);
     if (other == null) return;
     final key = spouse ? '婚姻 · ${other.id}' : '$op · ${other.id}';
-    final reverse='${spouse ? "婚姻" : "$op 子女"} · ${p.id}';
-    if(p.info.containsKey(key)){
-      final action=await options(p.info[key]!,['重新填写','移除此记录']);
-      if(action==null)return;
-      if(action=='移除此记录'){
-        if(await confirm('从双方档案移除这条补充记录？原有谱图连线保留。'))await commit((){
-          p.info.remove(key);other.info.remove(reverse);
-          if(spouse){p.info.remove('marriage:${other.id}');other.info.remove('marriage:${p.id}');}
-        });
+    final reverse = '${spouse ? "婚姻" : "$op 子女"} · ${p.id}';
+    if (p.info.containsKey(key)) {
+      final action = await options(p.info[key]!, ['重新填写', '移除此记录']);
+      if (action == null) return;
+      if (action == '移除此记录') {
+        if (await confirm('从双方档案移除这条补充记录？原有谱图连线保留。'))
+          await commit(() {
+            p.info.remove(key);
+            other.info.remove(reverse);
+            if (spouse) {
+              p.info.remove('marriage:${other.id}');
+              other.info.remove('marriage:${p.id}');
+            }
+          });
         return;
       }
     }
-    if(!spouse && (b.links.contains((other.id,p.id,1))||['收养','过继','继亲'].any((s)=>s!=op && p.info.containsKey('$s · ${other.id}')))){
-      toast('已有其他亲子关系，请先核对');return;
+    if (!spouse &&
+        (b.links.contains((other.id, p.id, 1)) ||
+            [
+              '收养',
+              '过继',
+              '继亲'
+            ].any((s) => s != op && p.info.containsKey('$s · ${other.id}')))) {
+      toast('已有其他亲子关系，请先核对');
+      return;
     }
-    final status=spouse?await options('婚姻状态',['已婚','离异','丧偶','待考']):op;
-    if(status==null)return;
-    final data = await form(
-        op, {'date': '起止日期', 'note': '说明与子女'},
-        help: '$status · 参与关系查询，保留原有谱图。', initial: {'status':status});
+    final status =
+        spouse ? await options('婚姻状态', ['已婚', '离异', '丧偶', '待考']) : op;
+    if (status == null) return;
+    final data = await form(op, {'date': '起止日期', 'note': '说明与子女'},
+        help: '$status · 参与关系查询，保留原有谱图。', initial: {'status': status});
     if (data == null) return;
     final value = data.values.where((s) => s.isNotEmpty).join(' · ');
     await commit(() {
-      if(spouse){p.info['marriage:${other.id}']=status;other.info['marriage:${p.id}']=status;}
+      if (spouse) {
+        p.info['marriage:${other.id}'] = status;
+        other.info['marriage:${p.id}'] = status;
+      }
       p.info[key] = '${other.name} · $value';
       other.info['${spouse ? "婚姻" : "$op 子女"} · ${p.id}'] =
           '${p.name} · $value';
@@ -156,26 +171,31 @@ extension Tools20 on _HomeState {
 
   Future<void> closeFamily() async {
     final b = book!;
-    final p=await choose('选择查看起点',b.people);
-    if(p==null)return;
-    final mode=await options('查看范围',['两步近亲','直系祖先','全部后代','夫妻与子女','同房支']);
-    if(mode==null)return;
+    final p = await choose('选择查看起点', b.people);
+    if (p == null) return;
+    final mode =
+        await options('查看范围', ['两步近亲', '直系祖先', '全部后代', '夫妻与子女', '同房支']);
+    if (mode == null) return;
     final kin = Kin(b);
     final ids = {p};
-    if(mode=='同房支'){
-      final branch=p.info['branch'];
-      if(branch==null||branch.isEmpty){toast('起点未填写房支');return;}
-      ids.addAll(b.people.where((x)=>x.info['branch']==branch));
-    }else if(mode=='直系祖先'||mode=='全部后代'){
-      ids.addAll(kin.walk(p,mode=='直系祖先'?kin.up:kin.down).keys);
-    }else if(mode=='夫妻与子女'){
-      ids.addAll(kin.down[p]??[]);
-      ids.addAll((kin.all[p]??<Person>[]).where((x)=>x.level==p.level));
-    }else for (int i = 0; i < 2; i++) {
-      for (final x in ids.toList()) {
-        ids.addAll(kin.all[x] ?? []);
+    if (mode == '同房支') {
+      final branch = p.info['branch'];
+      if (branch == null || branch.isEmpty) {
+        toast('起点未填写房支');
+        return;
       }
-    }
+      ids.addAll(b.people.where((x) => x.info['branch'] == branch));
+    } else if (mode == '直系祖先' || mode == '全部后代') {
+      ids.addAll(kin.walk(p, mode == '直系祖先' ? kin.up : kin.down).keys);
+    } else if (mode == '夫妻与子女') {
+      ids.addAll(kin.down[p] ?? []);
+      ids.addAll((kin.all[p] ?? <Person>[]).where((x) => x.level == p.level));
+    } else
+      for (int i = 0; i < 2; i++) {
+        for (final x in ids.toList()) {
+          ids.addAll(kin.all[x] ?? []);
+        }
+      }
     final view = Book(b.title)
       ..meta = {'offset': '${b.offset}'}
       ..people.addAll(ids);

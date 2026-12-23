@@ -49,7 +49,8 @@ extension ToolsPage on _HomeState {
             if (b.people.isNotEmpty)
               ListTile(
                   leading: const Icon(Icons.family_restroom),
-                  title: const Text('分支与近亲图'),subtitle:const Text('祖先、后代、夫妻与子女、同房支'),
+                  title: const Text('分支与近亲图'),
+                  subtitle: const Text('祖先、后代、夫妻与子女、同房支'),
                   onTap: closeFamily),
             ListTile(
                 leading: const Icon(Icons.person_search),
@@ -61,11 +62,31 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(pending)),
           ]),
           panel('备份与协作', [
-            ListTile(leading:const Icon(Icons.swap_horiz),title:const Text('GEDCOM 交换'),subtitle:const Text('导入副本或导出 .ged 文件'),onTap:()=>task(ged)),
-            ListTile(leading:const Icon(Icons.verified_user_outlined),title:const Text('检查备份文件'),subtitle:const Text('仅读取，不导入'),onTap:()=>task(()async{
-              final source=await pickBackup(context);
-              if(source!=null && mounted) await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('备份可读取'),scrollable:true,content:Text('${source.preview()}\n\n旧版普通备份仅检查结构。'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('关闭'))]));
-            })),
+            ListTile(
+                leading: const Icon(Icons.swap_horiz),
+                title: const Text('GEDCOM 交换'),
+                subtitle: const Text('导入副本或导出 .ged 文件'),
+                onTap: () => task(ged)),
+            ListTile(
+                leading: const Icon(Icons.verified_user_outlined),
+                title: const Text('检查备份文件'),
+                subtitle: const Text('仅读取，不导入'),
+                onTap: () => task(() async {
+                      final source = await pickBackup(context);
+                      if (source != null && mounted)
+                        await showDialog<void>(
+                            context: context,
+                            builder: (c) => AlertDialog(
+                                    title: const Text('备份可读取'),
+                                    scrollable: true,
+                                    content: Text(
+                                        '${source.preview()}\n\n旧版普通备份仅检查结构。'),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(c),
+                                          child: const Text('关闭'))
+                                    ]));
+                    })),
             ListTile(
                 leading: const Icon(Icons.receipt_long),
                 title: const Text('操作日志'),
@@ -95,16 +116,37 @@ extension ToolsPage on _HomeState {
                 onTap: () => task(revisions)),
           ]),
           panel('家族文化', [
-            ListTile(leading:const Icon(Icons.event_outlined),title:const Text('近期纪念日'),subtitle:const Text('生日、忌日与年龄分布'),onTap:()=>task(()=>calendarPage(false))),
-            ListTile(leading:const Icon(Icons.timeline),title:const Text('家族时间轴'),onTap:()=>task(()=>calendarPage(true))),
-            for (final kind in ['大事记', '家族相册', '宗祠', '历史文献','族谱序言','迁徙记','墓葬档案','祭祖记录'])
+            ListTile(
+                leading: const Icon(Icons.event_outlined),
+                title: const Text('近期纪念日'),
+                subtitle: const Text('生日、忌日与年龄分布'),
+                onTap: () => task(() => calendarPage(false))),
+            ListTile(
+                leading: const Icon(Icons.timeline),
+                title: const Text('家族时间轴'),
+                onTap: () => task(() => calendarPage(true))),
+            for (final kind in [
+              '大事记',
+              '家族相册',
+              '宗祠',
+              '历史文献',
+              '族谱序言',
+              '迁徙记',
+              '墓葬档案',
+              '祭祖记录'
+            ])
               ListTile(
                   leading: Icon(kind == '家族相册'
                       ? Icons.photo_library_outlined
                       : Icons.auto_stories_outlined),
                   title: Text(kind),
                   onTap: () => task(() => culture(kind))),
-            if(b.people.isNotEmpty)ListTile(leading:const Icon(Icons.chrome_reader_mode_outlined),title:const Text('只读浏览'),subtitle:const Text('查看谱图和人物，返回后可编辑'),onTap:readBook),
+            if (b.people.isNotEmpty)
+              ListTile(
+                  leading: const Icon(Icons.chrome_reader_mode_outlined),
+                  title: const Text('只读浏览'),
+                  subtitle: const Text('查看谱图和人物，返回后可编辑'),
+                  onTap: readBook),
             SwitchListTile(
                 title: const Text('大字模式'),
                 value: b.meta['large'] == '1',

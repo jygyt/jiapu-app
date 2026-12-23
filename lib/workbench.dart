@@ -25,9 +25,9 @@ extension Workbench on _HomeState {
                 ? 'pdf'
                 : 'png';
     String? paper;
-    if(format=='pdf'){
-      paper=await options('印刷尺寸',['A4','A3']);
-      if(paper==null)return;
+    if (format == 'pdf') {
+      paper = await options('印刷尺寸', ['A4', 'A3']);
+      if (paper == null) return;
     }
     var data = b;
     bool hide = true;
@@ -70,7 +70,7 @@ extension Workbench on _HomeState {
             utf8.encode((Library()..books.add(data)).backup())),
         'xlsx' => pub.excel(),
         'png' => await pub.png(),
-        _ => await pub.document(mode.startsWith('传统'),a3:paper=='A3')
+        _ => await pub.document(mode.startsWith('传统'), a3: paper == 'A3')
       };
       final path = await FilePicker.platform.saveFile(
           fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.$format',
@@ -222,8 +222,7 @@ extension Workbench on _HomeState {
                                     : '新增')),
                       for (final key in plan.conflicts)
                         Builder(builder: (_) {
-                          final id = key.substring(0, key.lastIndexOf(':')),
-                              k = key.split(':').last;
+                          final (id, k) = plan.conflictFields[key]!;
                           final a = plan.matches[id]!, b = plan.incoming[id]!;
                           return CheckboxListTile(
                               value: selectedKeys.contains(key),

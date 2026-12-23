@@ -11,7 +11,13 @@ import 'tree.dart';
 
 const labels = {
   'branch': '房支',
-  'milk':'乳名','courtesy':'字','art':'号','birthText':'出生考证','deathText':'逝世考证','migration':'迁徙经过','burial':'墓碑及坐标',
+  'milk': '乳名',
+  'courtesy': '字',
+  'art': '号',
+  'birthText': '出生考证',
+  'deathText': '逝世考证',
+  'migration': '迁徙经过',
+  'burial': '墓碑及坐标',
   'alias': '谱名或曾用名',
   'lunarBirth': '农历出生',
   'lunarDeath': '农历逝世',
@@ -114,9 +120,9 @@ class _Editor extends State<ProfileEditor> {
     }
     final result = Map.of(f);
     if (result['state'] != '已故' &&
-        ((result['death'] ?? '').isNotEmpty ||
-            (result['grave'] ?? '').isNotEmpty)) {
-      message('请先切回已故并核对、清空逝世日期和安葬地，再更改状态');
+        ['death', 'grave', 'burial', 'lunarDeath', 'deathText']
+            .any((key) => (result[key] ?? '').isNotEmpty)) {
+      message('请先切回已故并核对、清空逝世和墓葬资料，再更改状态');
       return;
     }
     final error = checkDates(result);
@@ -256,7 +262,10 @@ class _Editor extends State<ProfileEditor> {
                     ],
                   ),
                   field('alias', '谱名或曾用名'),
-                  ExpansionTile(title:const Text('乳名、字与号'),children:[for(final k in ['milk','courtesy','art'])field(k,labels[k]!)]),
+                  ExpansionTile(title: const Text('乳名、字与号'), children: [
+                    for (final k in ['milk', 'courtesy', 'art'])
+                      field(k, labels[k]!)
+                  ]),
                   field('branch', '房支'),
                   if (widget.branches.isNotEmpty)
                     Wrap(spacing: 6, children: [
@@ -264,7 +273,8 @@ class _Editor extends State<ProfileEditor> {
                         ActionChip(
                             label: Text(branch),
                             onPressed: () => setState(() {
-                                  dirty=true;branchRevision++;
+                                  dirty = true;
+                                  branchRevision++;
                                   f['branch'] = branch;
                                 }))
                     ]),
@@ -295,10 +305,10 @@ class _Editor extends State<ProfileEditor> {
                   section('生平与备注'),
                   field('bio', '人物生平', lines: 4),
                   field('note', '备注', lines: 3),
-                  field('birthText','出生考证（如约清末、年份不详）'),
-                  if(dead) field('deathText','逝世考证（如约 1935 年）'),
-                  field('migration','迁徙时间、起讫地点与原因',lines:3),
-                  if(dead) field('burial','墓碑原文与位置坐标',lines:3),
+                  field('birthText', '出生考证（如约清末、年份不详）'),
+                  if (dead) field('deathText', '逝世考证（如约 1935 年）'),
+                  field('migration', '迁徙时间、起讫地点与原因', lines: 3),
+                  if (dead) field('burial', '墓碑原文与位置坐标', lines: 3),
                   field('era', '历史纪年原文'),
                   field('source', '资料来源或卷页'),
                   choice('trust', '可信度', ['已考证', '口述', '待考', '未知']),

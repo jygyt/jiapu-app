@@ -14,7 +14,8 @@ List<(Person, String)> issues(Book b) {
     if (!linked.contains(p.id)) result.add((p, '没有亲属连线'));
     final issue = checkDates(p.info);
     if (issue != null) result.add((p, issue));
-    if (['birth','birthText','lunarBirth'].every((k)=>(p.info[k]??'').isEmpty)) result.add((p, '出生日期待补充'));
+    if (['birth', 'birthText', 'lunarBirth']
+        .every((k) => (p.info[k] ?? '').isEmpty)) result.add((p, '出生日期待补充'));
     final word = b.wordFor(p.level);
     if (word.isNotEmpty && word != p.info['word'])
       result.add((p, '请核对字辈，字辈诗对应「$word」'));
@@ -82,6 +83,7 @@ class MergePlan {
   final fresh = <Person>[];
   final matches = <String, Person>{};
   final incoming = <String, Person>{};
+  final conflictFields = <String, (String, String)>{};
   final int shift;
   MergePlan(this.base, this.other, {Person? local, Person? remote})
       : shift = local != null && remote != null
@@ -107,8 +109,11 @@ class MergePlan {
       for (final key
           in {'name', 'note', ...x.info.keys}.difference({'isSelf'})) {
         final l = value(y, key), r = value(x, key);
-        if (l.isNotEmpty && r.isNotEmpty && l != r)
-          conflicts.add('${x.id}:$key');
+        if (l.isNotEmpty && r.isNotEmpty && l != r) {
+          final token = '${x.id}:$key';
+          conflicts.add(token);
+          conflictFields[token] = (x.id, key);
+        }
       }
     }
   }
@@ -142,11 +147,24 @@ class MergePlan {
     }
     for (final p in ids.values) {
       if (p.info['state'] != '已故') {
-        for (final k in ['death', 'grave', 'lunarDeath']) {
+        for (final k in [
+          'death',
+          'grave',
+          'lunarDeath',
+          'burial',
+          'deathText'
+        ]) {
           if ((p.info[k] ?? '').isNotEmpty) {
             skipped.add('${p.name} 生存状态与逝世资料冲突，保留本地生卒信息');
             final original = base.person(p.id);
-            for (final field in ['state', 'death', 'grave', 'lunarDeath']) {
+            for (final field in [
+              'state',
+              'death',
+              'grave',
+              'lunarDeath',
+              'burial',
+              'deathText'
+            ]) {
               p.info.remove(field);
               if (original.info.containsKey(field))
                 p.info[field] = original.info[field]!;
@@ -162,6 +180,20 @@ class MergePlan {
         ..removeSelf();
       b.people.add(p);
       ids[p.id] = p;
+    }
+    for (final entry in matches.entries) {
+      if (entry.key == entry.value.id) continue;
+      for (final p in ids.values) {
+        for (final k in p.info.keys.toList()) {
+          if (k.endsWith(' · ${entry.key}') || k == 'marriage:${entry.key}') {
+            final newKey =
+                k.substring(0, k.length - entry.key.length) + entry.value.id;
+            if (p.info.containsKey(newKey) && p.info[newKey] != p.info[k])
+              throw const FormatException('家庭关系冲突，请先核对');
+            p.info[newKey] = p.info.remove(k)!;
+          }
+        }
+      }
     }
     for (final p in ids.values) {
       final issue = checkDates(p.info);

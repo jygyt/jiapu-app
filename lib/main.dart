@@ -666,7 +666,8 @@ class _HomeState extends State<Home> {
         final other = await pickBackup(context);
         if (other == null) return;
         if (other.books.isEmpty) throw const FormatException();
-        if (await confirm('导入 ${other.books.length} 本族谱？\n${other.preview()}\n会新增副本，保留手机上的原有族谱。')) {
+        if (await confirm(
+            '导入 ${other.books.length} 本族谱？\n${other.preview()}\n会新增副本，保留手机上的原有族谱。')) {
           await commit(() {
             index = lib.books.length;
             lib.books.addAll(other.books);
@@ -675,7 +676,9 @@ class _HomeState extends State<Home> {
           });
         }
       }
-    } on FormatException catch(e){toast(e.message);} catch (_) {
+    } on FormatException catch (e) {
+      toast(e.message);
+    } catch (_) {
       toast('操作失败，请检查文件格式和存储权限');
     }
   }
@@ -689,7 +692,16 @@ class _HomeState extends State<Home> {
         .where((p) =>
             [
               p.name,
-              for (final k in ['native','milk','courtesy','art', 'alias', 'branch', 'word', 'birth'])
+              for (final k in [
+                'native',
+                'milk',
+                'courtesy',
+                'art',
+                'alias',
+                'branch',
+                'word',
+                'birth'
+              ])
                 p.info[k] ?? ''
             ].any((s) => s.contains(query)) &&
             filters.entries.every((e) =>

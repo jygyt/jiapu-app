@@ -22,26 +22,34 @@ class Kin {
   final up = <Person, List<Person>>{},
       down = <Person, List<Person>>{},
       all = <Person, List<Person>>{};
-  final roles=<(Person,Person),String>{};
+  final roles = <(Person, Person), String>{};
   Kin(Book b) {
     final people = {for (final p in b.people) p.id: p};
-    for(final child in b.people){
-      for(final k in child.info.keys){
-        final pair=k.split(' · ');
-        if(pair.length!=2 || !['收养','继亲','过继'].contains(pair.first))continue;
-        final parent=people[pair.last];
-        if(parent==null || parent.level!=child.level-1 || !parent.info.containsKey('${pair.first} 子女 · ${child.id}'))continue;
-        roles[(child,parent)]={'收养':'养父母','过继':'过继家长','继亲':'继父母'}[pair.first]!;
-        roles[(parent,child)]='${pair.first}子女';
+    for (final child in b.people) {
+      for (final k in child.info.keys) {
+        final pair = k.split(' · ');
+        if (pair.length != 2 || !['收养', '继亲', '过继'].contains(pair.first))
+          continue;
+        final parent = people[pair.last];
+        if (parent == null ||
+            parent.level != child.level - 1 ||
+            !parent.info.containsKey('${pair.first} 子女 · ${child.id}'))
+          continue;
+        roles[(child, parent)] =
+            {'收养': '养父母', '过继': '过继家长', '继亲': '继父母'}[pair.first]!;
+        roles[(parent, child)] = '${pair.first}子女';
       }
     }
     for (final (x, y, type) in b.links) {
-      if(type==1){
-        roles.remove((people[x],people[y]));
-        roles.remove((people[y],people[x]));
-      }else{
-        for(final (p,q) in [(people[x]!,people[y]!),(people[y]!,people[x]!)]){
-          if(p.info['marriage:${q.id}']=='离异') roles[(p,q)]='前配偶';
+      if (type == 1) {
+        roles.remove((people[x], people[y]));
+        roles.remove((people[y], people[x]));
+      } else {
+        for (final (p, q) in [
+          (people[x]!, people[y]!),
+          (people[y]!, people[x]!)
+        ]) {
+          if (p.info['marriage:${q.id}'] == '离异') roles[(p, q)] = '前配偶';
         }
       }
       final a = people[x]!, c = people[y]!;
@@ -52,8 +60,8 @@ class Kin {
         (down[a] ??= []).add(c);
       }
     }
-    for(final (a,c) in roles.keys){
-      if(!(all[a]?.contains(c)??false))(all[a]??=[]).add(c);
+    for (final (a, c) in roles.keys) {
+      if (!(all[a]?.contains(c) ?? false)) (all[a] ??= []).add(c);
     }
   }
   Map<Person, Person?> walk(Person start, Map<Person, List<Person>> graph) {
@@ -98,18 +106,22 @@ class Kin {
     return route(b, walk(a, all));
   }
 
-  String edge(Person a, Person b) => roles[(a,b)]??(a.level == b.level
-      ? sex(b, '丈夫', '妻子', '配偶')
-      : a.level > b.level
-          ? sex(b, '父亲', '母亲', '父母之一')
-          : sex(b, '儿子', '女儿', '子女'));
+  String edge(Person a, Person b) =>
+      roles[(a, b)] ??
+      (a.level == b.level
+          ? sex(b, '丈夫', '妻子', '配偶')
+          : a.level > b.level
+              ? sex(b, '父亲', '母亲', '父母之一')
+              : sex(b, '儿子', '女儿', '子女'));
   String label(List<Person> p) {
     if (p.isEmpty) return '未找到关联';
     if (p.length == 1) return '本人';
     final a = p.first, b = p.last;
     if (p.length == 2) return edge(a, b);
-    if([for(int i=1;i<p.length;i++)roles[(p[i-1],p[i])]].any((x)=>x!=null)){
-      return [for(int i=1;i<p.length;i++)edge(p[i-1],p[i])].join('的');
+    if ([for (int i = 1; i < p.length; i++) roles[(p[i - 1], p[i])]]
+        .any((x) => x != null)) {
+      return [for (int i = 1; i < p.length; i++) edge(p[i - 1], p[i])]
+          .join('的');
     }
     final code = [
       for (int i = 1; i < p.length; i++)

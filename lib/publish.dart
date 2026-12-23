@@ -170,23 +170,32 @@ class Publication {
     });
   }
 
-  Future<Uint8List> document(bool vertical,{bool a3=false}) async {
+  Future<Uint8List> document(bool vertical, {bool a3 = false}) async {
     final doc = pw.Document();
     final entries = <String>[];
     final capacity = vertical ? 33 : 52;
     final count = vertical ? 19 : 38;
-    final index=<int,int>{};
-    final sheet=a3?PdfPageFormat.a3:PdfPageFormat.a4;
-    Future<void> front(void Function(Canvas) draw)async{
-      final pixels=await raster(const Size(1240,1754),1,(c){
-        c.drawRect(const Rect.fromLTRB(48,48,1192,1706),Paint()..style=PaintingStyle.stroke..strokeWidth=3..color=pine);
+    final index = <int, int>{};
+    final sheet = a3 ? PdfPageFormat.a3 : PdfPageFormat.a4;
+    Future<void> front(void Function(Canvas) draw) async {
+      final pixels = await raster(const Size(1240, 1754), 1, (c) {
+        c.drawRect(
+            const Rect.fromLTRB(48, 48, 1192, 1706),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3
+              ..color = pine);
         draw(c);
       });
-      final image=pw.MemoryImage(pixels);
-      doc.addPage(pw.Page(pageFormat:sheet,margin:pw.EdgeInsets.zero,build:(_)=>pw.Center(child:pw.Image(image))));
+      final image = pw.MemoryImage(pixels);
+      doc.addPage(pw.Page(
+          pageFormat: sheet,
+          margin: pw.EdgeInsets.zero,
+          build: (_) => pw.Center(child: pw.Image(image))));
     }
+
     for (final p in people) {
-      index.putIfAbsent(p.level+offset,()=>entries.length~/count+1);
+      index.putIfAbsent(p.level + offset, () => entries.length ~/ count + 1);
       final record = [
         '第 ${p.level + offset} 世',
         name(p),
@@ -199,7 +208,13 @@ class Publication {
           'lunarBirth': '农历生',
           'lunarDeath': '农历卒',
           'era': '纪年',
-          'courtesy':'字','art':'号','alias':'别名','birthText':'生考','deathText':'卒考','migration':'迁徙','grave':'安葬',
+          'courtesy': '字',
+          'art': '号',
+          'alias': '别名',
+          'birthText': '生考',
+          'deathText': '卒考',
+          'migration': '迁徙',
+          'grave': '安葬',
           'native': '籍贯',
           'bio': '生平',
           'source': '来源'
@@ -216,19 +231,22 @@ class Publication {
         entries.add(record.skip(i).take(capacity).join());
       entries.add('');
     }
-    await front((c){
-      text(c,book.title,90,610,80,1060,center:true);
-      text(c,vertical?'世 系 册   ·   竖 排':'世 系 册   ·   横 排',90,800,38,1060,center:true,color:seal);
-      text(c,'${index.length} 个世代    ${people.length} 位成员',90,980,32,1060,center:true);
-      text(c,hide?'隐私版':'资料版',90,1510,28,1060,center:true);
+    await front((c) {
+      text(c, book.title, 90, 610, 80, 1060, center: true);
+      text(c, vertical ? '世 系 册   ·   竖 排' : '世 系 册   ·   横 排', 90, 800, 38,
+          1060,
+          center: true, color: seal);
+      text(c, '${index.length} 个世代    ${people.length} 位成员', 90, 980, 32, 1060,
+          center: true);
+      text(c, hide ? '隐私版' : '资料版', 90, 1510, 28, 1060, center: true);
     });
-    for(int start=0;start<index.length;start+=24){
-      await front((c){
-        text(c,'世代目录',90,120,48,1060,center:true);
-        for(final (i,e) in index.entries.skip(start).take(24).indexed){
-          final y=255+i*57.0;
-          text(c,'第 ${e.key} 世',140,y,32,700);
-          text(c,'正文 ${e.value} 页',895,y,30,255,color:seal);
+    for (int start = 0; start < index.length; start += 24) {
+      await front((c) {
+        text(c, '世代目录', 90, 120, 48, 1060, center: true);
+        for (final (i, e) in index.entries.skip(start).take(24).indexed) {
+          final y = 255 + i * 57.0;
+          text(c, '第 ${e.key} 世', 140, y, 32, 700);
+          text(c, '正文 ${e.value} 页', 895, y, 30, 255, color: seal);
         }
       });
     }
