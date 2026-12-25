@@ -32,10 +32,30 @@ class UpdateCancelled implements Exception {
 
 class CancelToken {
   bool _cancelled = false;
+  final Set<void Function()> _listeners = {};
+
   bool get isCancelled => _cancelled;
 
   void cancel() {
+    if (_cancelled) return;
     _cancelled = true;
+    final listeners = List<void Function()>.of(_listeners);
+    _listeners.clear();
+    for (final listener in listeners) {
+      listener();
+    }
+  }
+
+  void _addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+      return;
+    }
+    _listeners.add(listener);
+  }
+
+  void _removeListener(void Function() listener) {
+    _listeners.remove(listener);
   }
 }
 
@@ -194,6 +214,7 @@ class AppUpdater {
   static const String prefCachedResponse = 'update.cachedResponse';
 
   static const Duration promptThrottle = Duration(hours: 12);
+  static const Duration defaultIdleTimeout = Duration(seconds: 30);
   static const Duration _requestTimeout = Duration(seconds: 8);
   static const int _maxRedirects = 5;
 
@@ -419,6 +440,7 @@ class AppUpdater {
     required Directory cacheDir,
     void Function(int received, int total)? onProgress,
     CancelToken? cancel,
+    Duration idleTimeout = defaultIdleTimeout,
   }) async {
     if (cancel?.isCancelled == true) {
       throw const UpdateCancelled();
@@ -454,6 +476,8 @@ class AppUpdater {
 
     final client = _clientFactory();
     client.connectionTimeout = _requestTimeout;
+    void abortClient() => client.close(force: true);
+    cancel?._addListener(abortClient);
 
     try {
       var downloaded = false;
@@ -509,6 +533,8 @@ class AppUpdater {
               append: true,
               initialReceived: existingLen,
               total: total,
+              idleTimeout: idleTimeout,
+              client: client,
               onProgress: onProgress,
               cancel: cancel,
             );
@@ -526,6 +552,8 @@ class AppUpdater {
               append: false,
               initialReceived: 0,
               total: total,
+              idleTimeout: idleTimeout,
+              client: client,
               onProgress: onProgress,
               cancel: cancel,
             );
@@ -537,7 +565,13 @@ class AppUpdater {
           throw UpdateException('下载失败 (HTTP ${res.statusCode})');
         }
       }
+    } catch (_) {
+      if (cancel?.isCancelled == true) {
+        throw const UpdateCancelled();
+      }
+      rethrow;
     } finally {
+      cancel?._removeListener(abortClient);
       client.close(force: true);
     }
 
@@ -666,22 +700,117 @@ Future<void> _streamToFile(
   required bool append,
   required int initialReceived,
   required int total,
+  required Duration idleTimeout,
+  required HttpClient client,
   void Function(int received, int total)? onProgress,
   CancelToken? cancel,
 }) async {
   var received = initialReceived;
   final raf = await file.open(mode: append ? FileMode.append : FileMode.write);
+  final done = Completer<void>();
+  Timer? idleTimer;
+  StreamSubscription<List<int>>? sub;
+  Future<void>? subCancel;
+  Future<void> activeWrite = Future<void>.value();
+  var finishing = false;
+
+  void fail(Object error, [StackTrace? stack]) {
+    if (finishing) return;
+    finishing = true;
+    idleTimer?.cancel();
+    if (sub != null) {
+      subCancel ??= sub.cancel();
+    }
+    client.close(force: true);
+    if (!done.isCompleted) {
+      done.completeError(error, stack);
+    }
+  }
+
+  void resetIdleTimer() {
+    idleTimer?.cancel();
+    idleTimer = Timer(idleTimeout, () {
+      fail(const UpdateException('下载连接超时，请重试'));
+    });
+  }
+
+  void onCancel() {
+    fail(const UpdateCancelled());
+  }
+
+  cancel?._addListener(onCancel);
   try {
-    await for (final chunk in res) {
-      if (cancel?.isCancelled == true) {
-        throw const UpdateCancelled();
-      }
-      await raf.writeFrom(chunk);
-      received += chunk.length;
-      onProgress?.call(received, total);
+    if (cancel?.isCancelled == true) {
+      throw const UpdateCancelled();
+    }
+    resetIdleTimer();
+    sub = res.listen(
+      (chunk) {
+        if (finishing) return;
+        if (cancel?.isCancelled == true) {
+          fail(const UpdateCancelled());
+          return;
+        }
+        idleTimer?.cancel();
+        sub?.pause();
+        activeWrite = raf.writeFrom(chunk).then((_) {
+          if (finishing) return;
+          if (cancel?.isCancelled == true) {
+            fail(const UpdateCancelled());
+            return;
+          }
+          received += chunk.length;
+          try {
+            onProgress?.call(received, total);
+          } catch (e, s) {
+            fail(e, s);
+            return;
+          }
+          if (finishing) return;
+          if (cancel?.isCancelled == true) {
+            fail(const UpdateCancelled());
+            return;
+          }
+          resetIdleTimer();
+          sub?.resume();
+        }, onError: (Object e, StackTrace s) {
+          if (cancel?.isCancelled == true) {
+            fail(const UpdateCancelled());
+          } else {
+            fail(e, s);
+          }
+        });
+      },
+      onError: (Object e, StackTrace s) {
+        if (cancel?.isCancelled == true) {
+          fail(const UpdateCancelled());
+        } else {
+          fail(e, s);
+        }
+      },
+      onDone: () {
+        if (finishing) return;
+        finishing = true;
+        idleTimer?.cancel();
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+
+    await done.future;
+    await activeWrite;
+    if (cancel?.isCancelled == true) {
+      throw const UpdateCancelled();
     }
     await raf.flush();
   } finally {
+    idleTimer?.cancel();
+    cancel?._removeListener(onCancel);
+    if (sub != null) {
+      subCancel ??= sub.cancel();
+      await subCancel!.catchError((_) {});
+    }
+    await activeWrite.catchError((_) {});
     await raf.close();
   }
 }

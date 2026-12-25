@@ -777,6 +777,147 @@ void main() {
       throwsA(isA<UpdateException>()),
     );
   });
+
+  test('download_cancel_aborts_stalled_stream_immediately_and_preserves_part',
+      () async {
+    final env = await openTempStore();
+    final payload = makePayload(32768);
+    final expectedSha = sha256Hex(payload);
+    final releaseStream = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      req.response.statusCode = HttpStatus.ok;
+      req.response.bufferOutput = false;
+      req.response.contentLength = payload.length;
+      req.response.add(payload.sublist(0, 8192));
+      await req.response.flush();
+      // Stall mid-stream until test finishes.
+      await releaseStream.future;
+      try {
+        await req.response.close();
+      } catch (_) {}
+    });
+
+    try {
+      final updater = AppUpdater.forStore(
+        UpdateConfig(
+          baseUrl: 'http://127.0.0.1:${server.port}',
+          allowHttp: true,
+        ),
+        env.store,
+      );
+      final info = UpdateReleaseInfo.fromJson(validReleaseJson(
+        releaseId: 20,
+        versionCode: 60,
+        fileSize: payload.length,
+        sha: expectedSha,
+        downloadPath: '/api/public/downloads/20',
+      ));
+      final token = CancelToken();
+      final sw = Stopwatch()..start();
+
+      await expectLater(
+        () => updater.downloadAndVerify(
+          info: info,
+          cacheDir: env.dir,
+          cancel: token,
+          idleTimeout: const Duration(seconds: 30),
+          onProgress: (r, t) {
+            if (r >= 8192) {
+              // Cancel slightly after stream stalls waiting for the next chunk.
+              Future<void>.delayed(
+                const Duration(milliseconds: 50),
+                token.cancel,
+              );
+            }
+          },
+        ),
+        throwsA(isA<UpdateCancelled>()),
+      );
+      sw.stop();
+
+      expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
+      final partFile = File(
+        '${env.dir.path}${Platform.pathSeparator}updates${Platform.pathSeparator}release-20-60.apk.part',
+      );
+      final finalFile = File(
+        '${env.dir.path}${Platform.pathSeparator}updates${Platform.pathSeparator}release-20-60.apk',
+      );
+      expect(finalFile.existsSync(), isFalse);
+      expect(partFile.existsSync(), isTrue);
+      expect(partFile.lengthSync(), 8192);
+      // Confirm Windows file handle is released immediately.
+      partFile.deleteSync();
+    } finally {
+      if (!releaseStream.isCompleted) releaseStream.complete();
+      await server.close(force: true);
+      await disposeTempStore(env.store, env.dir);
+    }
+  });
+
+  test('download_idle_timeout_throws_and_releases_file_handle', () async {
+    final env = await openTempStore();
+    final payload = makePayload(32768);
+    final expectedSha = sha256Hex(payload);
+    final releaseStream = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      req.response.statusCode = HttpStatus.ok;
+      req.response.bufferOutput = false;
+      req.response.contentLength = payload.length;
+      req.response.add(payload.sublist(0, 4096));
+      await req.response.flush();
+      await releaseStream.future;
+      try {
+        await req.response.close();
+      } catch (_) {}
+    });
+
+    try {
+      final updater = AppUpdater.forStore(
+        UpdateConfig(
+          baseUrl: 'http://127.0.0.1:${server.port}',
+          allowHttp: true,
+        ),
+        env.store,
+      );
+      final info = UpdateReleaseInfo.fromJson(validReleaseJson(
+        releaseId: 21,
+        versionCode: 61,
+        fileSize: payload.length,
+        sha: expectedSha,
+        downloadPath: '/api/public/downloads/21',
+      ));
+      final sw = Stopwatch()..start();
+
+      await expectLater(
+        () => updater.downloadAndVerify(
+          info: info,
+          cacheDir: env.dir,
+          idleTimeout: const Duration(milliseconds: 150),
+        ),
+        throwsA(isA<UpdateException>()),
+      );
+      sw.stop();
+
+      expect(sw.elapsed, lessThan(const Duration(seconds: 2)));
+      final partFile = File(
+        '${env.dir.path}${Platform.pathSeparator}updates${Platform.pathSeparator}release-21-61.apk.part',
+      );
+      final finalFile = File(
+        '${env.dir.path}${Platform.pathSeparator}updates${Platform.pathSeparator}release-21-61.apk',
+      );
+      expect(finalFile.existsSync(), isFalse);
+      expect(partFile.existsSync(), isTrue);
+      expect(partFile.lengthSync(), 4096);
+      // Confirm Windows file handle is released cleanly.
+      partFile.deleteSync();
+    } finally {
+      if (!releaseStream.isCompleted) releaseStream.complete();
+      await server.close(force: true);
+      await disposeTempStore(env.store, env.dir);
+    }
+  });
 }
 
 class _FakeRedirectHttpClient implements HttpClient {
