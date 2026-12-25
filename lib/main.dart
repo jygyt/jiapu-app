@@ -1,4 +1,5 @@
-import 'dart:io' show Platform;
+import 'dart:async' show Completer;
+import 'dart:io' show Directory, File, Platform;
 import 'ged.dart';
 import 'insights.dart';
 import 'calendar.dart';
@@ -23,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'storage.dart';
+import 'updater.dart';
 
 import 'book.dart';
 import 'tree.dart';
@@ -33,6 +35,7 @@ part 'desk.dart';
 part 'guide.dart';
 part 'tools_page.dart';
 part 'entry_tools.dart';
+part 'update_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,7 +56,14 @@ class App extends StatelessWidget {
   final Library lib;
   final Future<void> Function(String) save;
   final LocalStore? store;
-  const App(this.lib, this.save, {super.key, this.store});
+  final UpdateBridge? updateBridge;
+  const App(
+    this.lib,
+    this.save, {
+    super.key,
+    this.store,
+    this.updateBridge,
+  });
   @override
   Widget build(BuildContext context) => MaterialApp(
         builder: (ctx, child) => ValueListenableBuilder<bool>(
@@ -83,7 +93,7 @@ class App extends StatelessWidget {
             foregroundColor: pine,
           ),
         ),
-        home: Home(lib, save, store: store),
+        home: Home(lib, save, store: store, updateBridge: updateBridge),
       );
 }
 
@@ -91,7 +101,14 @@ class Home extends StatefulWidget {
   final Library lib;
   final Future<void> Function(String) save;
   final LocalStore? store;
-  const Home(this.lib, this.save, {super.key, this.store});
+  final UpdateBridge? updateBridge;
+  const Home(
+    this.lib,
+    this.save, {
+    super.key,
+    this.store,
+    this.updateBridge,
+  });
   @override
   State<Home> createState() => _HomeState();
 }
@@ -102,6 +119,20 @@ class _HomeState extends State<Home> {
   bool busy = false;
   Person? selected;
   String query = '';
+  UpdateBridge? _updateBridge;
+  bool _updateAutoCheck = true;
+  String _updateChannel = 'stable';
+  DeviceAppInfo? _cachedAppInfo;
+  bool _checkingUpdate = false;
+  bool _downloadingUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupUpdater();
+  }
+
+  void _updateState(VoidCallback fn) => setState(fn);
   Book? get book => lib.books.isEmpty ? null : lib.books[index];
   void toast(String s) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));

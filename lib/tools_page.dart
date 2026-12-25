@@ -223,6 +223,7 @@ extension ToolsPage on _HomeState {
               style: TextStyle(color: Colors.black54, height: 1.6),
             ),
           ]),
+          if (hasUpdater) updatePanel(),
         ],
       );
 }
