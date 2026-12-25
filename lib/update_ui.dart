@@ -39,6 +39,110 @@ class UpdateBridge {
 
 enum _UpdateDialogAction { ignore, later, update }
 
+class _DownloadProgressState {
+  int received;
+  int total;
+  bool cancelling = false;
+  VoidCallback? _onChanged;
+
+  _DownloadProgressState({required this.received, required this.total});
+
+  void update(int received, int total) {
+    this.received = received;
+    this.total = total;
+    _onChanged?.call();
+  }
+
+  void markCancelling() {
+    if (cancelling) return;
+    cancelling = true;
+    _onChanged?.call();
+  }
+}
+
+class _DownloadProgressDialog extends StatefulWidget {
+  final String title;
+  final _DownloadProgressState state;
+  final String Function(int bytes) formatMb;
+  final VoidCallback onCancel;
+  final VoidCallback onReady;
+
+  const _DownloadProgressDialog({
+    required this.title,
+    required this.state,
+    required this.formatMb,
+    required this.onCancel,
+    required this.onReady,
+  });
+
+  @override
+  State<_DownloadProgressDialog> createState() =>
+      _DownloadProgressDialogState();
+}
+
+class _DownloadProgressDialogState extends State<_DownloadProgressDialog> {
+  @override
+  void initState() {
+    super.initState();
+    widget.state._onChanged = () {
+      if (mounted) setState(() {});
+    };
+    widget.onReady();
+  }
+
+  @override
+  void dispose() {
+    widget.state._onChanged = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final received = widget.state.received;
+    final total = widget.state.total;
+    final knownTotal = total > 0;
+    final ratio = knownTotal ? (received / total).clamp(0.0, 1.0) : null;
+    final pct = ratio == null ? null : '${(ratio * 100).toStringAsFixed(0)}%';
+    final isCancelling = widget.state.cancelling;
+
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: Text(widget.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LinearProgressIndicator(
+              value: ratio,
+              color: pine,
+              backgroundColor: const Color(0xffe1eae2),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              knownTotal
+                  ? '${widget.formatMb(received)} / ${widget.formatMb(total)}（$pct）'
+                  : '已下载 ${widget.formatMb(received)}',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: isCancelling
+                ? null
+                : () {
+                    widget.state.markCancelling();
+                    widget.onCancel();
+                  },
+            child: Text(isCancelling ? '正在取消...' : '取消'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 extension UpdateUi on _HomeState {
   bool get hasUpdater => _updateBridge != null;
 
@@ -331,8 +435,10 @@ extension UpdateUi on _HomeState {
 
     _downloadingUpdate = true;
     final cancelToken = CancelToken();
-    final progress = ValueNotifier<(int, int)>((0, info.fileSize > 0 ? info.fileSize : 0));
-    final cancelling = ValueNotifier<bool>(false);
+    final progressState = _DownloadProgressState(
+      received: 0,
+      total: info.fileSize > 0 ? info.fileSize : 0,
+    );
     final dialogReady = Completer<void>();
     BuildContext? dialogContext;
     var dialogClosed = false;
@@ -342,65 +448,20 @@ extension UpdateUi on _HomeState {
       barrierDismissible: false,
       builder: (c) {
         dialogContext = c;
-        if (!dialogReady.isCompleted) dialogReady.complete();
-        return PopScope(
-          canPop: false,
-          child: AlertDialog(
-            title: Text('正在下载 ${info.latestVersion ?? '新版本'}'),
-            content: ValueListenableBuilder<(int, int)>(
-              valueListenable: progress,
-              builder: (_, value, __) {
-                final received = value.$1;
-                final total = value.$2;
-                final knownTotal = total > 0;
-                final ratio = knownTotal
-                    ? (received / total).clamp(0.0, 1.0)
-                    : null;
-                final pct = ratio == null
-                    ? null
-                    : '${(ratio * 100).toStringAsFixed(0)}%';
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LinearProgressIndicator(
-                      value: ratio,
-                      color: pine,
-                      backgroundColor: const Color(0xffe1eae2),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      knownTotal
-                          ? '${_formatMb(received)} / ${_formatMb(total)}（$pct）'
-                          : '已下载 ${_formatMb(received)}',
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ],
-                );
-              },
-            ),
-            actions: [
-              ValueListenableBuilder<bool>(
-                valueListenable: cancelling,
-                builder: (_, isCancelling, __) => TextButton(
-                  onPressed: isCancelling
-                      ? null
-                      : () {
-                          cancelling.value = true;
-                          cancelToken.cancel();
-                        },
-                  child: Text(isCancelling ? '正在取消...' : '取消'),
-                ),
-              ),
-            ],
-          ),
+        return _DownloadProgressDialog(
+          title: '正在下载 ${info.latestVersion ?? '新版本'}',
+          state: progressState,
+          formatMb: _formatMb,
+          onCancel: cancelToken.cancel,
+          onReady: () {
+            if (!dialogReady.isCompleted) dialogReady.complete();
+          },
         );
       },
     );
     dialogFuture.whenComplete(() {
       dialogClosed = true;
-      progress.dispose();
-      cancelling.dispose();
+      if (!dialogReady.isCompleted) dialogReady.complete();
     });
 
     File? apkFile;
@@ -409,16 +470,20 @@ extension UpdateUi on _HomeState {
 
     try {
       await dialogReady.future;
-      apkFile = await bridge.updater.downloadAndVerify(
-        info: info,
-        cacheDir: Directory(appInfo.cacheDir),
-        cancel: cancelToken,
-        onProgress: (received, total) {
-          if (!dialogClosed) {
-            progress.value = (received, total);
-          }
-        },
-      );
+      if (dialogClosed) {
+        cancelled = true;
+      } else {
+        apkFile = await bridge.updater.downloadAndVerify(
+          info: info,
+          cacheDir: Directory(appInfo.cacheDir),
+          cancel: cancelToken,
+          onProgress: (received, total) {
+            if (!dialogClosed) {
+              progressState.update(received, total);
+            }
+          },
+        );
+      }
     } on UpdateCancelled {
       cancelled = true;
     } on UpdateException catch (e) {
@@ -533,7 +598,12 @@ extension UpdateUi on _HomeState {
           );
         },
       );
-      if (readyToInstall != true || !mounted) return;
+      if (readyToInstall != true || !mounted) {
+        if (info.forceUpdate && mounted) {
+          await _showUpdateDialog(info, fromStartup: false);
+        }
+        return;
+      }
     }
 
     var started = false;
@@ -545,9 +615,9 @@ extension UpdateUi on _HomeState {
     if (!mounted) return;
     if (!started) {
       toast('无法启动系统安装程序，请检查系统权限');
-      if (info.forceUpdate) {
-        await _showUpdateDialog(info, fromStartup: false);
-      }
+    }
+    if (info.forceUpdate) {
+      await _showUpdateDialog(info, fromStartup: false);
     }
   }
 

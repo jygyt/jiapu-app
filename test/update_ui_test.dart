@@ -214,6 +214,7 @@ void main() {
     });
 
     final payload = makePayload(1024);
+    var failDownload = true;
     final server = (await t.runAsync(() => _TestServer.start(
           releaseBuilder: (_) => {
             'hasUpdate': true,
@@ -233,7 +234,15 @@ void main() {
             'publishedAt': '2026-12-25T06:00:00Z',
           },
           onDownload: (req) async {
-            req.response.statusCode = HttpStatus.internalServerError;
+            if (failDownload) {
+              req.response.statusCode = HttpStatus.internalServerError;
+              await req.response.close();
+              return;
+            }
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..contentLength = payload.length
+              ..add(payload);
             await req.response.close();
           },
         )))!;
@@ -241,6 +250,7 @@ void main() {
 
     final prefs = <String, String>{};
     var backupCalls = 0;
+    final installedPaths = <String>[];
     final bridge = UpdateBridge(
       updater: AppUpdater(
         config: UpdateConfig(baseUrl: server.baseUrl, allowHttp: true),
@@ -262,7 +272,10 @@ void main() {
       ),
       canInstallPackages: () async => true,
       openInstallPermission: () async => true,
-      installApk: (_) async => true,
+      installApk: (path) async {
+        installedPaths.add(path);
+        return true;
+      },
       onExportBackup: () async {
         backupCalls++;
       },
@@ -294,14 +307,38 @@ void main() {
     expect(backupCalls, 1);
     expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
 
-    // 下载失败后必须重新弹出强制更新弹窗
+    // 下载失败后必须提示错误并重新弹出不可关闭的强制更新弹窗
     await t.tap(find.text('立即更新'));
     await pumpUntil(
       t,
       () =>
           server.downloadRequests == 1 &&
-          find.text('发现新版本 6.0.0 · 必须更新').evaluate().isNotEmpty,
+          find.textContaining('下载或校验失败').evaluate().isNotEmpty,
     );
+    await t.pumpAndSettle();
+    expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
+    expect(prefs[AppUpdater.prefLastPromptAt], isNull);
+
+    // 安装器拉起返回 true 后仍须保持强制更新拦截，再次点击复用已校验 APK 不重复下载
+    failDownload = false;
+    await t.tap(find.text('立即更新'));
+    await pumpUntil(t, () => installedPaths.length == 1);
+    await t.pumpAndSettle();
+    expect(installedPaths.single, endsWith('release-20-60.apk'));
+    final downloadsAfterInstall = server.downloadRequests;
+    expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
+
+    await t.tap(find.text('立即更新'));
+    await pumpUntil(t, () => installedPaths.length == 2);
+    await t.pumpAndSettle();
+    expect(server.downloadRequests, downloadsAfterInstall);
+    expect(find.text('发现新版本 6.0.0 · 必须更新'), findsOneWidget);
     expect(prefs[AppUpdater.prefLastPromptAt], isNull);
   });
 
