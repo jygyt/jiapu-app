@@ -1006,5 +1006,11 @@ class _FakeHttpHeaders implements HttpHeaders {
   String? value(String name) => _values[name.toLowerCase()];
 
   @override
+  List<String>? operator [](String name) {
+    final v = _values[name.toLowerCase()];
+    return v == null ? null : [v];
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -82,8 +82,8 @@ $AppSlug = Resolve-Setting -ParamValue $AppSlug -EnvName 'JIAPU_UPDATE_APP_SLUG'
 $PublishUrl = Resolve-Setting -ParamValue '' -EnvName 'JIAPU_PUBLISH_URL' -DotEnv $dotEnv -DefaultValue $UpdateBaseUrl
 $PublishToken = Resolve-Setting -ParamValue '' -EnvName 'JIAPU_PUBLISH_TOKEN' -DotEnv $dotEnv
 
-if ($AppSlug -notmatch '^[a-zA-Z0-9._-]+$') {
-  throw "Invalid AppSlug '$AppSlug'. Expected only letters, digits, '.', '_', or '-'."
+if ($AppSlug -notmatch '^[a-zA-Z0-9_-]+$') {
+  throw "Invalid AppSlug '$AppSlug'. Expected only letters, digits, '_', or '-'."
 }
 
 if ($ChangelogFile) {
@@ -175,7 +175,7 @@ try {
   if ($LASTEXITCODE -ne 0) {
     throw "aapt dump badging failed for '$source'."
   }
-  $info = $badging | Select-Object -First 1
+  $info = $badging | Where-Object { $_ -match '^package:' } | Select-Object -First 1
   if (-not $info -or
       -not $info.Contains("name='cn.jiapu.jiapu'") -or
       -not $info.Contains("versionName='$version'") -or
@@ -201,8 +201,10 @@ try {
 
   if ($Publish) {
     Add-Type -AssemblyName System.Net.Http
-    [System.Net.ServicePointManager]::SecurityProtocol = `
-      [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+    if ([System.Net.ServicePointManager]::SecurityProtocol -ne [System.Net.SecurityProtocolType]::SystemDefault) {
+      [System.Net.ServicePointManager]::SecurityProtocol = `
+        [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+    }
 
     $endpoint = "$($PublishUrl.TrimEnd('/'))/api/publish/software/$AppSlug/releases"
     Write-Host "Publishing to $endpoint ..."

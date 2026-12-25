@@ -144,7 +144,8 @@ class _DownloadProgressDialogState extends State<_DownloadProgressDialog> {
 }
 
 extension UpdateUi on _HomeState {
-  bool get hasUpdater => _updateBridge != null;
+  bool get hasUpdater =>
+      _updateBridge != null && _updateBridge!.updater.config.enabled;
 
   void _setupUpdater() {
     if (widget.updateBridge != null) {
@@ -262,6 +263,7 @@ extension UpdateUi on _HomeState {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(const SnackBar(content: Text('正在检查更新...')));
     }
+    UpdateReleaseInfo? pendingUpdate;
     try {
       final appInfo = await _ensureAppInfo();
       if (appInfo == null) {
@@ -278,7 +280,7 @@ extension UpdateUi on _HomeState {
         if (manual) toast('当前已是最新版本 (${appInfo.versionName})');
         return;
       }
-      await _showUpdateDialog(outcome.info, fromStartup: !manual);
+      pendingUpdate = outcome.info;
     } on UpdateException catch (e) {
       if (manual && mounted) {
         messenger.hideCurrentSnackBar();
@@ -291,6 +293,9 @@ extension UpdateUi on _HomeState {
       }
     } finally {
       _checkingUpdate = false;
+    }
+    if (pendingUpdate != null && mounted) {
+      await _showUpdateDialog(pendingUpdate, fromStartup: !manual);
     }
   }
 
@@ -587,6 +592,8 @@ extension UpdateUi on _HomeState {
                             if (granted) {
                               if (c.mounted) Navigator.pop(c, true);
                             } else if (mounted) {
+                              ScaffoldMessenger.of(context)
+                                  .hideCurrentSnackBar();
                               toast('尚未开启安装未知应用权限，请前往设置开启');
                             }
                           },

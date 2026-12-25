@@ -9,7 +9,7 @@ plugins {
 val keyProperties = Properties()
 val keyPropertiesFile = rootProject.file("key.properties")
 if (keyPropertiesFile.isFile) {
-    keyPropertiesFile.inputStream().use { keyProperties.load(it) }
+    keyPropertiesFile.reader(Charsets.UTF_8).use { keyProperties.load(it) }
 }
 
 fun signingValue(envKey: String, propKey: String): String? {

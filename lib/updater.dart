@@ -320,7 +320,9 @@ class AppUpdater {
       for (var hop = 0; ; hop++) {
         final req = await client.getUrl(currentUri).timeout(_requestTimeout);
         req.followRedirects = false;
-        if (canUseEtag && currentUri.origin == initialUri.origin) {
+        final sentIfNoneMatch =
+            canUseEtag && currentUri.origin == initialUri.origin;
+        if (sentIfNoneMatch) {
           req.headers.set(HttpHeaders.ifNoneMatchHeader, storedEtag);
         }
         final res = await req.close().timeout(_requestTimeout);
@@ -338,7 +340,7 @@ class AppUpdater {
 
         if (res.statusCode == HttpStatus.notModified) {
           await _drainQuietly(res);
-          if (!canUseEtag) {
+          if (!sentIfNoneMatch) {
             throw const UpdateException('更新缓存无效，请重试');
           }
           try {
@@ -383,7 +385,10 @@ class AppUpdater {
         }
         info = UpdateReleaseInfo.fromJson(data);
 
-        final etag = res.headers.value(HttpHeaders.etagHeader)?.trim();
+        final etagValues = res.headers[HttpHeaders.etagHeader];
+        final etag = (etagValues != null && etagValues.isNotEmpty)
+            ? etagValues.first.trim()
+            : null;
         if (etag != null && etag.isNotEmpty) {
           await setPref(prefEtag, etag);
           await setPref(prefEtagKey, etagKey);
@@ -667,13 +672,21 @@ Uri _nextRedirectUri(
   required bool allowHttp,
 }) {
   if (hop >= AppUpdater._maxRedirects) {
-    throw const UpdateException('下载重定向次数过多');
+    throw const UpdateException('更新请求重定向次数过多');
   }
-  final location = res.headers.value(HttpHeaders.locationHeader)?.trim();
+  final locations = res.headers[HttpHeaders.locationHeader];
+  final location = (locations != null && locations.isNotEmpty)
+      ? locations.first.trim()
+      : null;
   if (location == null || location.isEmpty) {
-    throw const UpdateException('下载重定向地址缺失');
+    throw const UpdateException('更新请求重定向地址缺失');
   }
-  final nextUri = currentUri.resolve(location);
+  final Uri nextUri;
+  try {
+    nextUri = currentUri.resolve(location);
+  } on FormatException {
+    throw const UpdateException('更新请求重定向地址格式无效');
+  }
   _validateUri(nextUri, allowHttp: allowHttp, previous: currentUri);
   return nextUri;
 }
@@ -689,7 +702,7 @@ Uri _nextRedirectUri(
   int? total;
   if (totalRaw != '*') {
     total = int.tryParse(totalRaw);
-    if (total == null || total < end + 1) return null;
+    if (total == null || total <= end) return null;
   }
   return (start: start, total: total);
 }
