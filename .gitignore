@@ -49,3 +49,12 @@ app.*.map.json
 
 /release/
 /.gradle-cache/
+
+# Release signing & publish secrets
+android/key.properties
+*.jks
+*.keystore
+.env.publish
+
+# Kotlin compiler session cache
+/android/.kotlin/

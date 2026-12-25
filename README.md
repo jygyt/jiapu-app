@@ -83,4 +83,58 @@
 导出中心可生成 PNG 关系图、横排或右起竖排 A4/A3 PDF、Excel 成员表。PDF 为图像页，适合打印，不支持全文检索。可按房支导出，超大图请拆分。默认隐藏在世与状态未知的姓名及个人字段，但关系结构、其他人的生平或出处仍可能涉及个人信息，分享前请复核。
 
 ## 工程
-使用 Flutter。运行 flutter pub get 和 flutter test。在已配置的 Windows 环境双击 setup-android.cmd，最终调试包在 release 目录。Android 使用内置中文识别模型。iOS 使用 Vision，须在 Mac 上编译并验证。尚无 HarmonyOS NEXT 原生工程。
+使用 Flutter。运行 `flutter pub get` 和 `flutter test`。在已配置的 Windows 环境双击 `setup-android.cmd` 或运行 `.\build-android.ps1 -Mode debug` 生成调试包，产物在 `release` 目录。Android 使用内置中文识别模型。iOS 使用 Vision，须在 Mac 上编译并验证。尚无 HarmonyOS NEXT 原生工程。
+
+## 正式签名、迁移与一键发布
+
+### 1. 生成正式签名密钥（一次性）
+
+正式发布包（release）强制要求配置签名密钥，未配置时 Gradle 会直接报错并拒绝回退到 debug 签名；本地开发仍可正常运行 `assembleDebug`。
+
+```powershell
+keytool -genkeypair -v -keystore android/app/jiapu-release.jks -alias jiapu -keyalg RSA -keysize 2048 -validity 36500
+Copy-Item android/key.properties.example android/key.properties
+```
+
+按模板填写 `android/key.properties` 中的 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`：
+- `storeFile` 相对 `android/` 目录解析，也可填绝对路径；Windows 路径请使用正斜杠 `/` 或双反斜杠 `\\`。
+- 也可通过环境变量 `JIAPU_KEYSTORE_PATH`、`JIAPU_KEYSTORE_PASSWORD`、`JIAPU_KEY_ALIAS`、`JIAPU_KEY_PASSWORD` 覆盖配置文件。
+
+> **重要警告：** `android/key.properties` 与 `*.jks` / `*.keystore` 均已被 `.gitignore` 忽略，切勿提交到仓库。请务必将正式 keystore 文件及密码妥善离线备份——一旦丢失，后续版本将无法覆盖升级。
+
+### 2. 从旧版 debug 包一次性迁移到 release 包
+
+此前安装的 `jiapu-*-debug.apk` 使用调试签名，与正式签名不同，**无法直接覆盖安装**。请按以下步骤完成一次性迁移：
+
+1. 在旧版 debug 应用中导出完整备份（`.json` 或加密备份 `.jiapu`），并另存到应用目录之外。
+2. 卸载旧版 debug 包。
+3. 安装首个正式签名 release 包。
+4. 导入刚保存的备份文件。
+
+完成本次迁移后，后续所有使用同一正式 keystore 签名的 release 版本均可原地覆盖升级。
+
+### 3. 构建与一键发布到 `jygyt_web`
+
+复制 `.env.publish.example` 为 `.env.publish`（已被 `.gitignore` 忽略）并填写：
+- `JIAPU_UPDATE_BASE_URL`：应用内自动更新服务地址（HTTPS）。
+- `JIAPU_UPDATE_APP_SLUG`：软件标识，默认 `jiapu`。
+- `JIAPU_PUBLISH_URL`：可选，发布接口地址；留空时默认与 `JIAPU_UPDATE_BASE_URL` 相同。
+- `JIAPU_PUBLISH_TOKEN`：发布接口 Bearer Token。
+
+常用命令（Windows PowerShell 5.1 兼容）：
+
+```powershell
+# 本地构建调试包（无需正式密钥，禁止配合 -Publish 使用）
+.\build-android.ps1 -Mode debug
+
+# 本地构建正式包（产物位于 release/jiapu-<version>-release.apk）
+.\build-android.ps1
+
+# 构建并一键发布 beta 版本到 jygyt_web
+.\build-android.ps1 -Publish -Channel beta -Changelog "更新说明"
+
+# 发布 stable 版本并从文件读取更新日志（可选参数：-UpdateEnabled $true/$false、-ForceUpdate、-MinSupportedCode 50、-SkipTests）
+.\build-android.ps1 -Publish -Channel stable -ChangelogFile .\CHANGELOG.md
+```
+
+`-Publish` 仅允许发布 release 签名包，且默认强制校验 `https://` 地址（仅本地联调 HTTP 时可显式附加 `-AllowHttpUpdate`）。脚本会在上传后校验服务端返回的 `sha256` 与本地 APK 完全一致。

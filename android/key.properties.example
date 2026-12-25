@@ -1,0 +1,17 @@
+# Copy this file to android/key.properties (git-ignored) and fill in real values.
+# NEVER commit android/key.properties or any .jks / .keystore file.
+#
+# storeFile is resolved relative to the android/ directory (or use an absolute path).
+# On Windows, use forward slashes (/) or escaped backslashes (\\) because Java
+# .properties files treat a single backslash as an escape character.
+#
+# You can also override any value with environment variables:
+#   JIAPU_KEYSTORE_PATH
+#   JIAPU_KEYSTORE_PASSWORD
+#   JIAPU_KEY_ALIAS
+#   JIAPU_KEY_PASSWORD
+
+storeFile=app/jiapu-release.jks
+storePassword=replace-with-store-password
+keyAlias=jiapu
+keyPassword=replace-with-key-password
