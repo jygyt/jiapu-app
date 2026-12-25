@@ -129,4 +129,33 @@ void main() {
     expect(b.restore(a), 1);
     expect(b.parents(p), 2);
   });
+  test('本机偏好表支持读写删除且不进入族谱备份', () async {
+    final dir = Directory.systemTemp.createTempSync();
+    final path = '${dir.path}/pref.db';
+    var store = await LocalStore.open(path);
+    try {
+      expect(await store.getPref('update.channel'), isNull);
+      await store.setPref('update.channel', 'beta');
+      await store.setPref('update.autoCheck', '0');
+      expect(await store.getPref('update.channel'), 'beta');
+      expect(await store.getPref('update.autoCheck'), '0');
+      await store.db.close();
+
+      store = await LocalStore.open(path);
+      final lib = await store.load();
+      expect(await store.getPref('update.channel'), 'beta');
+      expect(await store.getPref('update.autoCheck'), '0');
+      expect(lib.encode(), isNot(contains('update.channel')));
+      expect(lib.encode(), isNot(contains('update.autoCheck')));
+      expect(lib.backup(), isNot(contains('update.channel')));
+      expect(lib.backup(), isNot(contains('update.autoCheck')));
+
+      await store.setPref('update.channel', null);
+      expect(await store.getPref('update.channel'), isNull);
+      expect(await store.getPref('update.autoCheck'), '0');
+    } finally {
+      if (store.db.isOpen) await store.db.close();
+      dir.deleteSync(recursive: true);
+    }
+  });
 }

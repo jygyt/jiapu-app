@@ -106,6 +106,88 @@ class MainActivity : FlutterActivity() {
                 }
                 "locked" -> reply.success(prefs.getBoolean("lock",false))
                 "toggle" -> if(verifying) reply.success(false) else { pending=reply; verify() }
+                "appInfo" -> {
+                    try {
+                        val pkgInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.getPackageInfo(
+                                packageName,
+                                android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getPackageInfo(packageName, 0)
+                        }
+                        reply.success(
+                            mapOf(
+                                "packageName" to packageName,
+                                "versionName" to (pkgInfo.versionName ?: ""),
+                                "versionCode" to androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pkgInfo).toInt(),
+                                "abis" to android.os.Build.SUPPORTED_ABIS.toList(),
+                                "cacheDir" to cacheDir.absolutePath
+                            )
+                        )
+                    } catch (_: Exception) {
+                        reply.error("appInfo", "读取应用信息失败", null)
+                    }
+                }
+                "canInstallPackages" -> {
+                    val allowed = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        packageManager.canRequestPackageInstalls()
+                    } else {
+                        true
+                    }
+                    reply.success(allowed)
+                }
+                "openInstallPermission" -> {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        try {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                android.net.Uri.parse("package:$packageName")
+                            )
+                            startActivity(intent)
+                            reply.success(true)
+                        } catch (_: Exception) {
+                            reply.success(false)
+                        }
+                    } else {
+                        reply.success(true)
+                    }
+                }
+                "installApk" -> {
+                    val path = call.arguments as? String
+                    if (path.isNullOrEmpty()) {
+                        reply.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val updatesDir = java.io.File(cacheDir, "updates").canonicalFile
+                        val target = java.io.File(path).canonicalFile
+                        if (!target.isFile ||
+                            !target.name.endsWith(".apk") ||
+                            !target.path.startsWith(updatesDir.path + java.io.File.separator)
+                        ) {
+                            reply.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            target
+                        )
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                            )
+                        }
+                        startActivity(intent)
+                        reply.success(true)
+                    } catch (_: Exception) {
+                        reply.success(false)
+                    }
+                }
                 else -> reply.notImplemented()
             }
         }

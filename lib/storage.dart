@@ -143,6 +143,21 @@ class LocalStore {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  Future<String?> getPref(String key) async {
+    final rows = await db.query('app_pref', where: 'key=?', whereArgs: [key]);
+    if (rows.isEmpty) return null;
+    return rows.single['value'] as String;
+  }
+
+  Future<void> setPref(String key, String? value) async {
+    if (value == null) {
+      await db.delete('app_pref', where: 'key=?', whereArgs: [key]);
+      return;
+    }
+    await db.insert('app_pref', {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   static Future<void> extra(DatabaseExecutor tx) async {
     await tx.execute(
         'CREATE TABLE IF NOT EXISTS draft(id TEXT PRIMARY KEY,body TEXT NOT NULL)');
@@ -152,6 +167,8 @@ class LocalStore {
         'CREATE TABLE IF NOT EXISTS revision(stamp INTEGER, part INTEGER,body TEXT,PRIMARY KEY(stamp,part))');
     await tx.execute(
         'CREATE TABLE IF NOT EXISTS supplement(book INTEGER,part INTEGER,body TEXT,PRIMARY KEY(book,part))');
+    await tx.execute(
+        'CREATE TABLE IF NOT EXISTS app_pref(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   }
 
   Future<List<int>> history() async => [
