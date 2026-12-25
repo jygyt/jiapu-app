@@ -220,13 +220,6 @@ try {
 
       $multipart = New-Object System.Net.Http.MultipartFormDataContent
 
-      $fileStream = [System.IO.File]::OpenRead($apk)
-      $fileContent = New-Object System.Net.Http.StreamContent($fileStream)
-      $fileContent.Headers.ContentType = `
-        [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/vnd.android.package-archive')
-      $apkFileName = [System.IO.Path]::GetFileName($apk)
-      $multipart.Add($fileContent, 'file', $apkFileName)
-
       $fields = New-Object 'System.Collections.Generic.List[object]'
       $fields.Add(@('channel', $Channel))
       if ($null -ne $UpdateEnabled) {
@@ -247,9 +240,24 @@ try {
       $fields.Add(@('arch', 'auto'))
 
       foreach ($pair in $fields) {
+        $fieldName = [string]$pair[0]
         $strContent = New-Object System.Net.Http.StringContent([string]$pair[1], [System.Text.Encoding]::UTF8)
-        $multipart.Add($strContent, [string]$pair[0])
+        $disposition = New-Object System.Net.Http.Headers.ContentDispositionHeaderValue('form-data')
+        $disposition.Name = '"' + $fieldName + '"'
+        $strContent.Headers.ContentDisposition = $disposition
+        $multipart.Add($strContent)
       }
+
+      $fileStream = [System.IO.File]::OpenRead($apk)
+      $fileContent = New-Object System.Net.Http.StreamContent($fileStream)
+      $fileContent.Headers.ContentType = `
+        [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/vnd.android.package-archive')
+      $apkFileName = [System.IO.Path]::GetFileName($apk)
+      $fileDisposition = New-Object System.Net.Http.Headers.ContentDispositionHeaderValue('form-data')
+      $fileDisposition.Name = '"file"'
+      $fileDisposition.FileName = '"' + $apkFileName + '"'
+      $fileContent.Headers.ContentDisposition = $fileDisposition
+      $multipart.Add($fileContent)
 
       $response = $httpClient.PostAsync($endpoint, $multipart).GetAwaiter().GetResult()
       $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
