@@ -8,6 +8,8 @@ import 'package:file_picker/file_picker.dart';
 
 import 'book.dart';
 import 'dates.dart';
+import 'diagnostics.dart';
+import 'media_ui.dart';
 import 'tree.dart';
 
 const labels = {
@@ -35,21 +37,23 @@ const labels = {
   'grave': '安葬地',
   'bio': '人物生平',
 };
-Widget portrait(String name, String? data, [double radius = 24]) {
-  final image =
-      data == null || data.isEmpty ? null : MemoryImage(base64Decode(data));
-  return CircleAvatar(
-    radius: radius,
-    backgroundColor: const Color(0xffe0ece5),
-    foregroundColor: pine,
-    foregroundImage: image,
-    child: image == null
-        ? name.isEmpty
-            ? const Icon(Icons.person_outline)
-            : Text(name.characters.first)
-        : null,
-  );
-}
+Widget portrait(String name, String? data, [double radius = 24]) =>
+    Builder(builder: (context) {
+      final image =
+          mediaImageProvider(data, media: MediaScope.maybeOf(context));
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: const Color(0xffe0ece5),
+        foregroundColor: pine,
+        foregroundImage: image,
+        onForegroundImageError: image == null ? null : (_, __) {},
+        child: image == null
+            ? name.isEmpty
+                ? const Icon(Icons.person_outline)
+                : Text(name.characters.first)
+            : null,
+      );
+    });
 
 String summary(Person p) => [
       p.info['gender'],
@@ -178,7 +182,8 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
           f['avatar'] = base64Encode(data!.buffer.asUint8List());
           changed();
         });
-    } catch (_) {
+    } catch (e, st) {
+      diagnostics.record('profile.photo', e, st);
       if (mounted) message('无法读取头像，请换一张图片');
     } finally {
       if (mounted) setState(() => picking = false);
@@ -364,7 +369,7 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
             debounce = null;
             widget.onDraft?.call(null);
           }
-          if ((leave == true || leave == 'keep') && mounted)
+          if ((leave == true || leave == 'keep') && context.mounted)
             Navigator.pop(context);
         },
         child: Scaffold(

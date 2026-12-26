@@ -20,7 +20,8 @@ Future<bool> refreshReminders(Library library) async {
     return await device.invokeMethod<bool>(
             'schedule', reminderTimes(library, DateTime.now())) ==
         true;
-  } catch (_) {
+  } catch (e, st) {
+    diagnostics.record('reminders.refresh', e, st);
     return false;
   }
 }

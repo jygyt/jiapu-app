@@ -5,7 +5,10 @@ extension Tools20 on _HomeState {
     final password = await passwordDialog(context, true);
     if (password == null) return;
     await working('加密全部族谱', () async {
-      final bytes = await protect(lib.encode(), password);
+      final encoded = widget.store == null
+          ? lib.encode()
+          : await widget.store!.exportEncoded(lib);
+      final bytes = await protect(encoded, password);
       final path = await FilePicker.platform.saveFile(
           fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.jiapu',
           bytes: bytes);
@@ -36,7 +39,10 @@ extension Tools20 on _HomeState {
     final result = consolidate(b, p, q);
     final diff = [
       for (final k in p.info.keys)
-        if (q.info.containsKey(k) && q.info[k] != p.info[k])
+        if (q.info.containsKey(k) &&
+            (k == 'avatar'
+                ? mediaSignature(p.info[k]!) != mediaSignature(q.info[k]!)
+                : p.info[k] != q.info[k]))
           k == 'avatar'
               ? '头像不同'
               : '${labels[k] ?? k}：${p.info[k]} / ${q.info[k]}'
@@ -256,6 +262,7 @@ extension Tools20 on _HomeState {
     final keys = ids.map((x) => x.id).toSet();
     view.links.addAll(
         b.links.where((e) => keys.contains(e.$1) && keys.contains(e.$2)));
+    if (!mounted) return;
     final result = await Navigator.push<Person>(
         context,
         MaterialPageRoute(

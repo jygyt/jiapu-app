@@ -86,10 +86,13 @@ List<Map<String, String>> records(Book b, String key) => [
       for (final item in jsonDecode(b.meta[key] ?? '[]'))
         Map<String, String>.from(item)
     ];
-Book cloneBook(Book b) => Library.parse(jsonEncode({
-      'version': 3,
-      'books': [b]
-    })).books.single;
+Book cloneBook(Book b) => Library.parse(
+      jsonEncode({
+        'version': 3,
+        'books': [b]
+      }),
+      allowMediaRefs: true,
+    ).books.single;
 
 class MergePlan {
   final Book base, other;
@@ -123,7 +126,10 @@ class MergePlan {
       for (final key
           in {'name', 'note', ...x.info.keys}.difference({'isSelf'})) {
         final l = value(y, key), r = value(x, key);
-        if (l.isNotEmpty && r.isNotEmpty && l != r) {
+        final different = key == 'avatar' && l.isNotEmpty && r.isNotEmpty
+            ? mediaSignature(l) != mediaSignature(r)
+            : l != r;
+        if (l.isNotEmpty && r.isNotEmpty && different) {
           final token = '${x.id}:$key';
           conflicts.add(token);
           conflictFields[token] = (x.id, key);

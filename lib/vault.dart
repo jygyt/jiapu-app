@@ -84,6 +84,56 @@ class MediaFiles {
     return count;
   }
 
+  File? fileForRef(String? value) {
+    final id = mediaRefId(value);
+    return id == null ? null : File('$root/$id');
+  }
+
+  Future<String> externalizeValue(String value) async {
+    if (value.isEmpty || isMediaRef(value)) return value;
+    final bytes = base64Decode(value);
+    final id = digest.sha256.convert(bytes).toString();
+    final file = File('$root/$id');
+    if (!await file.exists()) {
+      await file.parent.create(recursive: true);
+      final tmp = File('${file.path}.${uid()}');
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(file.path);
+    }
+    return 'media:$id';
+  }
+
+  Future<void> externalizeLibrary(Library lib) async {
+    for (final b in lib.books) {
+      for (final p in [...b.people, ...b.trash]) {
+        final avatar = p.info['avatar'];
+        if (avatar != null && avatar.isNotEmpty && !isMediaRef(avatar)) {
+          p.info['avatar'] = await externalizeValue(avatar);
+        }
+      }
+      for (final key in [
+        'archive:家族相册',
+        'archive:墓葬档案',
+        ...b.meta.keys.where((k) => k.startsWith('archive:个人相册:'))
+      ]) {
+        final raw = b.meta[key];
+        if (raw == null || raw.isEmpty) continue;
+        final photos = jsonDecode(raw) as List;
+        var modified = false;
+        for (final item in photos) {
+          if (item is Map) {
+            final img = item['image'];
+            if (img is String && img.isNotEmpty && !isMediaRef(img)) {
+              item['image'] = await externalizeValue(img);
+              modified = true;
+            }
+          }
+        }
+        if (modified) b.meta[key] = jsonEncode(photos);
+      }
+    }
+  }
+
   Future<String> transform(String data, bool reading) async {
     final raw = jsonDecode(data);
     Future<void> handle(Map m, String k) async {
@@ -99,16 +149,7 @@ class MediaFiles {
           throw const FormatException('照片损坏');
         m[k] = base64Encode(bytes);
       } else {
-        final bytes = base64Decode(value);
-        final id = digest.sha256.convert(bytes).toString();
-        final file = File('$root/$id');
-        if (!await file.exists()) {
-          await file.parent.create(recursive: true);
-          final tmp = File('${file.path}.${uid()}');
-          await tmp.writeAsBytes(bytes, flush: true);
-          await tmp.rename(file.path);
-        }
-        m[k] = 'media:$id';
+        m[k] = await externalizeValue(value);
       }
     }
 

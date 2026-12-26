@@ -107,7 +107,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 500));
     expect(n, 1);
   });
-  testWidgets('应用内帮助可搜索', (t) async {
+  testWidgets('应用内帮助可搜索并展示内嵌系统截图', (t) async {
     await t.pumpWidget(App(Library(), (s) async {}));
     await t.pumpAndSettle();
     await t.tap(find.byType(PopupMenuButton<String>));
@@ -118,6 +118,20 @@ void main() {
     await t.enterText(find.byType(TextField), '换机');
     await t.pumpAndSettle();
     expect(find.text('备份换机与恢复'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '阳历日历选择');
+    await t.pumpAndSettle();
+    final imageCard = find
+        .ancestor(
+          of: find.byType(Image).first,
+          matching: find.byType(InkWell),
+        )
+        .first;
+    await t.ensureVisible(imageCard);
+    await t.pumpAndSettle();
+    await t.tap(imageCard);
+    await t.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
   testWidgets('单步撤销重做', (t) async {
     final l = Library()..books.add(Book('谱'));

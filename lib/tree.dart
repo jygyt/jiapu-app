@@ -1,10 +1,10 @@
 import 'dart:math';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import 'book.dart';
 import 'layout.dart';
+import 'media_ui.dart';
 import 'kin.dart';
 
 const pine = Color(0xff185849);
@@ -289,7 +289,7 @@ class _TreeState extends State<Tree> {
                                                         }))
                                               ])));
                                     }));
-                            if (choice == null || !mounted) return;
+                            if (choice == null || !context.mounted) return;
                             if (!choice.$2) {
                               jump(choice.$1);
                               return;
@@ -462,7 +462,8 @@ class MemberTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? Colors.white : pine;
-    final avatar = p.info['avatar'];
+    final avatarImage =
+        mediaImageProvider(p.info['avatar'], media: MediaScope.maybeOf(context));
     final birth = yearOf(p.info['birth']);
     final end = p.info['state'] == '在世' ? '至今' : yearOf(p.info['death']);
     return Opacity(
@@ -494,10 +495,11 @@ class MemberTile extends StatelessWidget {
                       color: selected ? Colors.white70 : seal,
                     ),
                   ),
-                  if (avatar != null && avatar.isNotEmpty)
+                  if (avatarImage != null)
                     CircleAvatar(
                       radius: 14,
-                      backgroundImage: MemoryImage(base64Decode(avatar)),
+                      backgroundImage: avatarImage,
+                      onBackgroundImageError: (_, __) {},
                     ),
                   SizedBox(
                     width: 108,

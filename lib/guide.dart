@@ -97,38 +97,52 @@ extension Guide on _HomeState {
 
   Future<void> guide() async {
     final raw = await rootBundle.loadString('功能与使用说明.md');
+    final imagePattern = RegExp(r'^!\[([^\]]*)\]\(([^)]+)\)$');
     final sections = raw.replaceAll('\r', '').split('\n## ').skip(1).map((s) {
       final lines = s.split('\n');
-      final paragraphs = <String>[];
+      final items = <({String text, String? asset})>[];
       for (var line in lines.skip(1)) {
-        line = line.trim().replaceAll('**', '').replaceAll('`', '');
-        if (line.isEmpty || line.startsWith('| ---') || line == 'text')
+        final trimmed = line.trim();
+        final img = imagePattern.firstMatch(trimmed);
+        if (img != null) {
+          items.add((text: img[1]!.trim(), asset: img[2]!.trim()));
           continue;
-        if (line.startsWith('|'))
+        }
+        line = trimmed.replaceAll('**', '').replaceAll('`', '');
+        if (line.isEmpty ||
+            line.startsWith('| ---') ||
+            line == 'text' ||
+            line.startsWith('```')) {
+          continue;
+        }
+        if (line.startsWith('|')) {
           line = line
               .split('|')
               .map((e) => e.trim())
               .where((e) => e.isNotEmpty)
               .join(' · ');
-        paragraphs.add(line);
+        }
+        items.add((text: line, asset: null));
       }
-      return (lines.first, paragraphs);
+      return (lines.first.trim(), items);
     }).toList();
     var query = '';
     if (!mounted) return;
     await Navigator.push<void>(
         context,
         MaterialPageRoute(
-            builder: (c) => StatefulBuilder(builder: (_, refresh) {
+            builder: (c) => StatefulBuilder(builder: (pageCtx, refresh) {
                   final results = sections
                       .where((e) =>
-                          e.$1.contains(query) ||
-                          e.$2.any((s) => s.toLowerCase().contains(query)))
+                          e.$1.toLowerCase().contains(query) ||
+                          e.$2.any((item) =>
+                              item.text.toLowerCase().contains(query)))
                       .toList();
-                  if (query.isNotEmpty)
+                  if (query.isNotEmpty) {
                     results.sort((a, b) =>
-                        (b.$1.contains(query) ? 1 : 0) -
-                        (a.$1.contains(query) ? 1 : 0));
+                        (b.$1.toLowerCase().contains(query) ? 1 : 0) -
+                        (a.$1.toLowerCase().contains(query) ? 1 : 0));
+                  }
                   return Scaffold(
                       appBar: AppBar(title: const Text('使用帮助')),
                       body: SafeArea(
@@ -138,14 +152,14 @@ extension Guide on _HomeState {
                             child: TextField(
                                 decoration: const InputDecoration(
                                     prefixIcon: Icon(Icons.search),
-                                    hintText: '搜索备份、字辈、打印等'),
+                                    hintText: '搜索备份、字辈、农历、更新等'),
                                 onChanged: (s) => refresh(
                                     () => query = s.trim().toLowerCase()))),
                         Expanded(
                             child: results.isEmpty
                                 ? const Center(child: Text('没有找到相关说明'))
                                 : ListView(children: [
-                                    for (final (title, lines) in results)
+                                    for (final (title, items) in results)
                                       ExpansionTile(
                                           key: ValueKey((title, query)),
                                           initiallyExpanded: query.isNotEmpty,
@@ -156,31 +170,126 @@ extension Guide on _HomeState {
                                           expandedCrossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            for (final line in lines)
-                                              if (title.contains(query) ||
-                                                  line
+                                            for (final item in items)
+                                              if (title
+                                                      .toLowerCase()
+                                                      .contains(query) ||
+                                                  item.text
                                                       .toLowerCase()
                                                       .contains(query))
-                                                Padding(
+                                                if (item.asset != null)
+                                                  Padding(
                                                     padding:
                                                         const EdgeInsets.only(
-                                                            top: 10),
-                                                    child: SelectableText(
-                                                        line.replaceFirst(
-                                                            '### ', ''),
-                                                        style: TextStyle(
-                                                            height: 1.6,
-                                                            color:
-                                                                line.startsWith(
-                                                                        '###')
-                                                                    ? pine
-                                                                    : null,
-                                                            fontWeight:
-                                                                line.startsWith(
-                                                                        '###')
-                                                                    ? FontWeight
-                                                                        .bold
-                                                                    : null)))
+                                                            top: 12),
+                                                    child: InkWell(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                      onTap: () =>
+                                                          Navigator.push<void>(
+                                                        pageCtx,
+                                                        MaterialPageRoute(
+                                                          builder: (_) =>
+                                                              Scaffold(
+                                                            backgroundColor:
+                                                                Colors.black,
+                                                            appBar: AppBar(
+                                                              title: Text(item
+                                                                      .text
+                                                                      .isEmpty
+                                                                  ? '界面截图'
+                                                                  : item.text),
+                                                            ),
+                                                            body: Center(
+                                                              child:
+                                                                  InteractiveViewer(
+                                                                maxScale: 5,
+                                                                child: Image.asset(
+                                                                    item.asset!),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(10),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: Colors.white,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(12),
+                                                          border: Border.all(
+                                                            color: const Color(
+                                                                0xffd5e0d9),
+                                                          ),
+                                                        ),
+                                                        child: Column(
+                                                          children: [
+                                                            ClipRRect(
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          8),
+                                                              child:
+                                                                  Image.asset(
+                                                                item.asset!,
+                                                                height: 300,
+                                                                fit: BoxFit
+                                                                    .contain,
+                                                              ),
+                                                            ),
+                                                            if (item.text
+                                                                .isNotEmpty)
+                                                              Padding(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .only(
+                                                                        top: 8),
+                                                                child: Text(
+                                                                  '${item.text}（点击放大）',
+                                                                  textAlign:
+                                                                      TextAlign
+                                                                          .center,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontSize:
+                                                                        12,
+                                                                    color: pine,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  )
+                                                else
+                                                  Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                              top: 10),
+                                                      child: SelectableText(
+                                                          item.text
+                                                              .replaceFirst(
+                                                                  '### ', ''),
+                                                          style: TextStyle(
+                                                              height: 1.6,
+                                                              color: item.text
+                                                                      .startsWith(
+                                                                          '###')
+                                                                  ? pine
+                                                                  : null,
+                                                              fontWeight: item
+                                                                      .text
+                                                                      .startsWith(
+                                                                          '###')
+                                                                  ? FontWeight
+                                                                      .bold
+                                                                  : null)))
                                           ])
                                   ]))
                       ])));

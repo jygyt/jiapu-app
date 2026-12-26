@@ -82,6 +82,12 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -98,4 +104,7 @@ kotlin {
 flutter {
     source = "../.."
 }
-dependencies { implementation("com.google.mlkit:text-recognition-chinese:16.0.1") }
+dependencies {
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("androidx.biometric:biometric:1.1.0")
+}

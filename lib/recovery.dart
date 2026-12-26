@@ -4,8 +4,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'book.dart';
+import 'diagnostics.dart';
 import 'vault.dart';
 import 'storage.dart';
+
+Future<void> attachDiagnostics() async {
+  try {
+    await diagnostics.attach('${await getDatabasesPath()}/diagnostics.log');
+  } catch (_) {}
+}
 
 Future<File> marker() async => File('${await getDatabasesPath()}/active.txt');
 Future<LocalStore> activeStore() async {
@@ -98,12 +105,19 @@ class Recovery extends StatelessWidget {
                     .writeAsString(name, flush: true);
                 await tmp.rename(m.path);
                 retry();
-              } catch (_) {
+              } catch (e, st) {
+                diagnostics.record('recovery.restore', e, st);
                 if (context.mounted)
                   ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('恢复失败，请检查文件、密码和剩余空间')));
               }
             },
-            child: const Text('从外部备份恢复到新库'))
+            child: const Text('从外部备份恢复到新库')),
+        TextButton(
+            onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const DiagnosticLogPage())),
+            child: const Text('查看诊断日志'))
       ])));
 }

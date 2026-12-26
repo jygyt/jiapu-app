@@ -27,6 +27,7 @@ flutter:
   uses-material-design: true
   assets:
     - 功能与使用说明.md
+    - assets/screenshots/
 
 
 

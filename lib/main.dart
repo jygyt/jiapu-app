@@ -1,7 +1,9 @@
-import 'dart:async' show Completer;
+import 'dart:async' show Completer, runZonedGuarded;
 import 'dart:io' show Directory, File, Platform;
+import 'diagnostics.dart';
 import 'ged.dart';
 import 'insights.dart';
+import 'media_ui.dart';
 import 'calendar.dart';
 import 'vault.dart';
 import 'recovery.dart';
@@ -37,17 +39,27 @@ part 'tools_page.dart';
 part 'entry_tools.dart';
 part 'update_ui.dart';
 
-Future<void> main() async {
+Future<void> _boot() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await attachDiagnostics();
+  diagnostics.installGlobalHandlers();
   try {
     final store = await activeStore();
-    final loaded = await store.load();
+    final loaded = await store.load(lazyMedia: true);
     largeText.value = loaded.books.firstOrNull?.meta['large'] == '1';
     runApp(App(loaded, store.save, store: store));
     refreshReminders(loaded);
-  } catch (e) {
-    runApp(MaterialApp(home: Recovery(main)));
+  } catch (e, st) {
+    diagnostics.record('startup', e, st);
+    runApp(MaterialApp(home: Recovery(_boot)));
   }
+}
+
+void main() {
+  runZonedGuarded(
+    () => _boot(),
+    (error, stack) => diagnostics.record('zone', error, stack),
+  );
 }
 
 final largeText = ValueNotifier<bool>(false);
@@ -66,15 +78,17 @@ class App extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => MaterialApp(
-        builder: (ctx, child) => ValueListenableBuilder<bool>(
-            valueListenable: largeText,
-            builder: (ctx, on, _) => MediaQuery(
-                data: MediaQuery.of(ctx).copyWith(
-                    textScaler:
-                        on && MediaQuery.textScalerOf(ctx).scale(1) < 1.25
-                            ? TextScaler.linear(1.25)
-                            : MediaQuery.textScalerOf(ctx)),
-                child: child!)),
+        builder: (ctx, child) => MediaScope(
+            media: store?.media,
+            child: ValueListenableBuilder<bool>(
+                valueListenable: largeText,
+                builder: (ctx, on, _) => MediaQuery(
+                    data: MediaQuery.of(ctx).copyWith(
+                        textScaler:
+                            on && MediaQuery.textScalerOf(ctx).scale(1) < 1.25
+                                ? const TextScaler.linear(1.25)
+                                : MediaQuery.textScalerOf(ctx)),
+                    child: child!))),
         debugShowCheckedModeBanner: false,
         locale: const Locale('zh'),
         supportedLocales: const [Locale('zh')],
@@ -145,7 +159,7 @@ class _HomeState extends State<Home> {
     final label = redo ? '重做' : '撤销';
     final previous = widget.store == null
         ? Library.parse(raw)
-        : await widget.store!.expand(raw);
+        : await widget.store!.expand(raw, lazyMedia: true);
     final old = previous.books[index];
     if (!mounted ||
         !await confirm(
@@ -170,19 +184,24 @@ class _HomeState extends State<Home> {
         query = '';
       });
       await widget.save(lib.encode());
+      if (widget.store != null) {
+        await widget.store!.media.externalizeLibrary(lib);
+      }
       checkpoint =
           count == lib.books.length && index == priorIndex ? before : null;
       lastBook = index;
       redo = replay && !redo;
       refreshReminders(lib);
       largeText.value = book?.meta['large'] == '1';
-    } catch (_) {
+    } catch (e, st) {
+      diagnostics.record('commit', e, st);
       try {
         lib = widget.store == null
             ? Library.parse(before)
-            : await widget.store!.expand(before);
-      } catch (_) {
-        runApp(MaterialApp(home: Recovery(main)));
+            : await widget.store!.expand(before, lazyMedia: true);
+      } catch (rollbackError, rollbackStack) {
+        diagnostics.record('commit.rollback', rollbackError, rollbackStack);
+        runApp(MaterialApp(home: Recovery(_boot)));
         return;
       }
       index = priorIndex;
@@ -358,7 +377,8 @@ class _HomeState extends State<Home> {
       Map<String, String>? saved;
       try {
         saved = await store?.draft(key);
-      } catch (_) {
+      } catch (e, st) {
+        diagnostics.record('edit.draft', e, st);
         toast('草稿无法读取，已保留原草稿');
         return;
       }
@@ -410,6 +430,7 @@ class _HomeState extends State<Home> {
               p.name == data['name'] &&
               p.level == (base?.level ?? 0) + delta)) {
         if (!await confirm('同世代已有同名成员「${data["name"]}」，确认仍要新增？')) return;
+        if (!mounted) return;
       }
       Person? second;
       if (base != null && delta == 1) {
@@ -826,9 +847,12 @@ class _HomeState extends State<Home> {
     try {
       if (a == '导出备份') {
         if (!await confirm('将全部族谱（含回收站）导出为未加密文件，请妥善保管。')) return;
+        final backupJson = widget.store == null
+            ? lib.backup()
+            : await widget.store!.exportBackup(lib);
         final path = await FilePicker.platform.saveFile(
           fileName: 'jiapu-${DateTime.now().millisecondsSinceEpoch}.json',
-          bytes: Uint8List.fromList(utf8.encode(lib.backup())),
+          bytes: Uint8List.fromList(utf8.encode(backupJson)),
         );
         if (path != null) toast('备份已导出');
       } else {
@@ -847,7 +871,8 @@ class _HomeState extends State<Home> {
       }
     } on FormatException catch (e) {
       toast(e.message);
-    } catch (_) {
+    } catch (e, st) {
+      diagnostics.record('menu.$a', e, st);
       toast('操作失败，请检查文件格式和存储权限');
     }
   }

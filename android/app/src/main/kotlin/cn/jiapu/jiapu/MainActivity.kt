@@ -1,14 +1,19 @@
 package cn.jiapu.jiapu
 
+import android.app.KeyguardManager
 import android.graphics.BitmapFactory
+import android.os.Build
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val prefs by lazy { getSharedPreferences("local", MODE_PRIVATE) }
     private var shield: android.app.Dialog? = null
     private var pending: MethodChannel.Result? = null
@@ -45,37 +50,90 @@ class MainActivity : FlutterActivity() {
         dialog.show()
     }
 
-    @Suppress("DEPRECATION")
+    private fun completeAuth(ok: Boolean) {
+        verifying = false
+        if (ok && pending != null) {
+            val enabled = !prefs.getBoolean("lock", false)
+            prefs.edit().putBoolean("lock", enabled).apply()
+            if (enabled) window.addFlags(secureFlag) else window.clearFlags(secureFlag)
+        }
+        if (ok) {
+            shield?.dismiss()
+            shield = null
+        } else {
+            shieldBook()
+        }
+        pending?.success(ok)
+        pending = null
+    }
+
     private fun verify() {
         if (verifying) return
-        val manager = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
-        val intent = manager.createConfirmDeviceCredentialIntent("家谱","请使用手机锁屏凭据验证身份")
-        if(intent == null) {
-            android.widget.Toast.makeText(this,"请先在系统设置中启用手机锁屏密码",android.widget.Toast.LENGTH_LONG).show()
+        val allowedAuthenticators =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val canAuth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.from(this).canAuthenticate(allowedAuthenticators) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        } else {
+            val manager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+            manager.isDeviceSecure
+        }
+        if (!canAuth) {
+            android.widget.Toast.makeText(
+                this,
+                "请先在系统设置中启用手机锁屏密码",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
             pending?.success(false)
             pending = null
             return
         }
+        val promptInfoBuilder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("家谱")
+            .setSubtitle("请使用手机锁屏凭据或生物识别验证身份")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            promptInfoBuilder.setAllowedAuthenticators(allowedAuthenticators)
+        } else {
+            @Suppress("DEPRECATION")
+            promptInfoBuilder.setDeviceCredentialAllowed(true)
+        }
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    completeAuth(true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    completeAuth(false)
+                }
+            }
+        )
         verifying = true
-        try { startActivityForResult(intent, 5287) }
-        catch (_:Exception) { verifying=false; pending?.success(false); pending=null }
+        try {
+            prompt.authenticate(promptInfoBuilder.build())
+        } catch (_: Exception) {
+            completeAuth(false)
+        }
     }
 
-    override fun onCreate(state:android.os.Bundle?) { super.onCreate(state); shieldBook() }
-    override fun onStop() { if(!verifying) shieldBook(); super.onStop() }
-    override fun onDestroy() { shield?.dismiss(); shield=null; super.onDestroy() }
-    override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
-        if(requestCode!=5287) { super.onActivityResult(requestCode,resultCode,data); return }
-        verifying=false
-        val ok=resultCode==RESULT_OK
-        if(ok && pending!=null){
-            val enabled=!prefs.getBoolean("lock",false)
-            prefs.edit().putBoolean("lock",enabled).apply()
-            if(enabled) window.addFlags(secureFlag) else window.clearFlags(secureFlag)
-        }
-        if(ok){ shield?.dismiss(); shield=null } else shieldBook()
-        pending?.success(ok)
-        pending=null
+    override fun onCreate(state: android.os.Bundle?) {
+        super.onCreate(state)
+        shieldBook()
+    }
+
+    override fun onStop() {
+        if (!verifying) shieldBook()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        shield?.dismiss()
+        shield = null
+        super.onDestroy()
     }
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)

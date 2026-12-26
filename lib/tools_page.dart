@@ -146,6 +146,11 @@ extension ToolsPage on _HomeState {
                 title: const Text('操作日志'),
                 onTap: () => task(showLog)),
             ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('运行诊断日志'),
+                subtitle: const Text('查看或导出本机异常记录，不含族谱正文'),
+                onTap: () => task(showDiagnostics)),
+            ListTile(
                 leading: const Icon(Icons.lock_outline),
                 title: const Text('加密备份'),
                 subtitle: const Text('使用「导入备份」打开 .jiapu 文件'),

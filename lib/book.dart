@@ -2,6 +2,19 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 
+final RegExp _mediaRefPattern = RegExp(r'^media:([a-f0-9]{64})$');
+
+bool isMediaRef(String? value) =>
+    value != null && _mediaRefPattern.hasMatch(value);
+
+String? mediaRefId(String? value) =>
+    value == null ? null : _mediaRefPattern.firstMatch(value)?[1];
+
+String mediaSignature(String value) {
+  if (isMediaRef(value)) return value;
+  return 'media:${sha256.convert(base64Decode(value)).toString()}';
+}
+
 String uid() {
   final r = Random.secure();
   return List.generate(
@@ -241,17 +254,19 @@ class Book {
 class Library {
   final books = <Book>[];
   String encode() => jsonEncode({'version': 3, 'books': books});
-  String backup() {
-    final root = jsonDecode(encode());
+  static String attachChecksum(String encoded) {
+    final root = jsonDecode(encoded);
     root['sha256'] = sha256.convert(utf8.encode(jsonEncode(root))).toString();
     return jsonEncode(root);
   }
+
+  String backup() => attachChecksum(encode());
 
   String preview() => books
       .map((b) =>
           '${b.title} · ${b.people.length} 人，${b.links.length} 条关系，${b.people.where((p) => p.info.containsKey("avatar")).length} 张头像，回收站 ${b.trash.length} 人')
       .join('\n');
-  static Library parse(String data) {
+  static Library parse(String data, {bool allowMediaRefs = false}) {
     final root = jsonDecode(data);
     if (root.containsKey('sha256')) {
       final expected = root.remove('sha256');
@@ -277,7 +292,12 @@ class Library {
           p.info = Map<String, String>.from(row['info']);
           p.info.remove('name');
           p.info.remove('note');
-          if (p.info.containsKey('avatar')) base64Decode(p.info['avatar']!);
+          if (p.info.containsKey('avatar')) {
+            final avatar = p.info['avatar']!;
+            if (!(allowMediaRefs && isMediaRef(avatar))) {
+              base64Decode(avatar);
+            }
+          }
         }
         if (ids.containsKey(p.id) || p.name.trim().isEmpty)
           throw const FormatException();

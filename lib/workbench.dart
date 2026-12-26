@@ -6,7 +6,8 @@ extension Workbench on _HomeState {
       await action();
     } on FormatException catch (e) {
       toast(e.message);
-    } catch (e) {
+    } catch (e, st) {
+      diagnostics.record('workbench.task', e, st);
       toast('操作未完成，请核对文件与可用空间');
     }
   }
@@ -67,8 +68,10 @@ extension Workbench on _HomeState {
     await working('正在生成文件', () async {
       final pub = Publication(data, hide: hide);
       final bytes = switch (format) {
-        'json' => Uint8List.fromList(
-            utf8.encode((Library()..books.add(data)).backup())),
+        'json' => Uint8List.fromList(utf8.encode(widget.store == null
+            ? (Library()..books.add(data)).backup()
+            : await widget.store!
+                .exportBackup(Library()..books.add(data)))),
         'xlsx' => pub.excel(),
         'png' => await pub.png(),
         _ => await pub.document(mode.startsWith('传统'), a3: paper == 'A3')
@@ -100,6 +103,13 @@ extension Workbench on _HomeState {
     } finally {
       if (route.isActive) nav.removeRoute(route);
     }
+  }
+
+  Future<void> showDiagnostics() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const DiagnosticLogPage()),
+    );
   }
 
   Future<void> showLog() async {
@@ -139,7 +149,10 @@ extension Workbench on _HomeState {
     ];
     final pick = await options('本机历史 · 选择修改前的版本', names);
     if (pick == null) return;
-    final snap = await store.snapshot(stamps[names.indexOf(pick)]);
+    final snap = await store.snapshot(
+      stamps[names.indexOf(pick)],
+      lazyMedia: true,
+    );
     if (!await confirm(
         '快照读取成功。恢复时只会新增副本。\n${snap.preview()}\n\n当前资料\n${lib.preview()}'))
       return;
@@ -199,6 +212,7 @@ extension Workbench on _HomeState {
       return;
     }
     final selectedKeys = <String>{};
+    if (!mounted) return;
     final accept = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
@@ -339,23 +353,50 @@ extension Workbench on _HomeState {
                                         CrossAxisAlignment.stretch,
                                     children: [
                                       if (x['image'] != null)
-                                        InkWell(
-                                            onTap: () => Navigator.push(
-                                                c,
-                                                MaterialPageRoute(
-                                                    builder: (m) => Scaffold(
-                                                        backgroundColor:
-                                                            Colors.black,
-                                                        appBar: AppBar(
-                                                            title: Text(
-                                                                x['title']!)),
-                                                        body: Center(
-                                                            child: InteractiveViewer(
-                                                                maxScale: 6,
-                                                                child: Image.memory(
-                                                                    base64Decode(
-                                                                        x['image']!))))))),
-                                            child: Image.memory(base64Decode(x['image']!), height: 200, fit: BoxFit.contain, cacheHeight: 500)),
+                                        Builder(builder: (imgCtx) {
+                                          final provider = mediaImageProvider(
+                                            x['image'],
+                                            media: MediaScope.maybeOf(imgCtx),
+                                          );
+                                          if (provider == null) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          return InkWell(
+                                              onTap: () => Navigator.push(
+                                                  c,
+                                                  MaterialPageRoute(
+                                                      builder: (m) => Scaffold(
+                                                          backgroundColor:
+                                                              Colors.black,
+                                                          appBar: AppBar(
+                                                              title: Text(
+                                                                  x['title']!)),
+                                                          body: Center(
+                                                              child: InteractiveViewer(
+                                                                  maxScale: 6,
+                                                                  child: Image(
+                                                                      image:
+                                                                          provider,
+                                                                      errorBuilder: (_, __, ___) =>
+                                                                          const Icon(
+                                                                            Icons.broken_image_outlined,
+                                                                            color: Colors.white54,
+                                                                            size: 48,
+                                                                          ))))))),
+                                              child: Image(
+                                                image: ResizeImage.resizeIfNeeded(
+                                                    null, 500, provider),
+                                                height: 200,
+                                                fit: BoxFit.contain,
+                                                errorBuilder: (_, __, ___) =>
+                                                    const SizedBox(
+                                                  height: 120,
+                                                  child: Center(
+                                                      child: Icon(Icons
+                                                          .broken_image_outlined)),
+                                                ),
+                                              ));
+                                        }),
                                       if ((x['location'] ?? '').isNotEmpty)
                                         ListTile(
                                             title: Text(x['location']!),

@@ -11,6 +11,7 @@ class LocalStore {
   final Database db;
   LocalStore(this.db);
   String? previous;
+  MediaFiles get media => MediaFiles('${db.path}.media');
   static Future<LocalStore> open([String path = 'jiapu.db']) async {
     final db = await openDatabase(
       path,
@@ -58,7 +59,9 @@ class LocalStore {
   }
 
   static Future<Library> read(DatabaseExecutor tx,
-      {MediaFiles? files, void Function(String)? capture}) async {
+      {MediaFiles? files,
+      void Function(String)? capture,
+      bool allowMediaRefs = false}) async {
     final books = <Map<String, dynamic>>[];
     for (final g in await tx.query('genealogy', orderBy: 'id')) {
       final args = [g['id']];
@@ -114,17 +117,31 @@ class LocalStore {
     final raw = jsonEncode({'version': 3, 'books': books});
     capture?.call(raw);
     return Library.parse(
-        files == null ? raw : await files.transform(raw, true));
+        files == null ? raw : await files.transform(raw, true),
+        allowMediaRefs: allowMediaRefs);
   }
 
-  Future<Library> expand(String raw) async =>
-      Library.parse(await MediaFiles(db.path + '.media').transform(raw, true));
-  Future<Library> load() async {
-    final lib = await read(db,
-        capture: (s) => previous = s, files: MediaFiles(db.path + ".media"));
+  Future<Library> expand(String raw, {bool lazyMedia = false}) async =>
+      lazyMedia
+          ? Library.parse(raw, allowMediaRefs: true)
+          : Library.parse(await media.transform(raw, true));
+
+  Future<Library> load({bool lazyMedia = false}) async {
+    final lib = await read(
+      db,
+      capture: (s) => previous = s,
+      files: lazyMedia ? null : media,
+      allowMediaRefs: lazyMedia,
+    );
     previous ??= lib.encode();
     return lib;
   }
+
+  Future<String> exportEncoded(Library library) =>
+      media.transform(library.encode(), true);
+
+  Future<String> exportBackup(Library library) async =>
+      Library.attachChecksum(await exportEncoded(library));
 
   Future<List<Map<String, Object?>>> logs() =>
       db.query('operation', orderBy: 'id DESC', limit: 100);
@@ -187,15 +204,17 @@ class LocalStore {
     }
   }
 
-  Future<Library> snapshot(int stamp) async {
+  Future<Library> snapshot(int stamp, {bool lazyMedia = false}) async {
     final rows = await db.query('revision',
         where: 'stamp=?', whereArgs: [stamp], orderBy: 'part');
-    return Library.parse(await MediaFiles(db.path + '.media')
-        .transform(rows.map((r) => r['body'] as String).join(), true));
+    final raw = rows.map((r) => r['body'] as String).join();
+    return lazyMedia
+        ? Library.parse(raw, allowMediaRefs: true)
+        : Library.parse(await media.transform(raw, true));
   }
 
   Future<void> save(String full, {DateTime? clock}) async {
-    final data = await MediaFiles(db.path + ".media").transform(full, false);
+    final data = await media.transform(full, false);
     await db.transaction((tx) async {
       final old = previous;
       if (old != null && old != data && jsonDecode(old)['books'].isNotEmpty) {
