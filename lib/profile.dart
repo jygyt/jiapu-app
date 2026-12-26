@@ -79,9 +79,14 @@ class ProfileEditor extends StatefulWidget {
 
 class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
   Timer? debounce;
+  late final Map<String, TextEditingController> _controllers;
   @override
   void initState() {
     super.initState();
+    _controllers = {
+      for (final k in const ['birth', 'lunarBirth', 'death', 'lunarDeath'])
+        k: TextEditingController(text: f[k] ?? ''),
+    };
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -93,6 +98,9 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
   @override
   void dispose() {
     debounce?.cancel();
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -199,30 +207,93 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
     Navigator.pop(context, result);
   }
 
-  Widget field(String k, String label, {int lines = 1, bool date = false}) =>
-      TextFormField(
-        key: k == 'branch' ? ValueKey(branchRevision) : ValueKey(k),
-        initialValue: f[k],
-        minLines: lines,
-        maxLines: lines == 1 ? 1 : null,
-        onChanged: (s) => setState(() {
-          f[k] = s.trim();
-          changed();
-        }),
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: k.startsWith('lunar')
-              ? (lunarHint(f[k] ?? '').isEmpty
-                  ? '数字农历可换算，如 2023-闰2-01；不会覆盖公历'
-                  : lunarHint(f[k]!))
-              : null,
-          helperMaxLines: 2,
-          hintText: date ? '1956 或 1956-08 或 1956-08-16' : null,
-          border: const OutlineInputBorder(),
-          filled: true,
-          fillColor: Colors.white,
-        ),
+  String? _lunarKeyFor(String k) =>
+      k == 'birth' ? 'lunarBirth' : k == 'death' ? 'lunarDeath' : null;
+
+  void _setFieldText(String k, String value) {
+    f[k] = value;
+    final c = _controllers[k];
+    if (c != null && c.text != value) {
+      c.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
       );
+    }
+  }
+
+  void _syncLunar(String solarKey, String solarText) {
+    final lunarKey = _lunarKeyFor(solarKey);
+    if (lunarKey == null) return;
+    final lunarText = solarToLunar(solarText);
+    if (lunarText != null) _setFieldText(lunarKey, lunarText);
+  }
+
+  Future<void> _pickDate(String k) async {
+    FocusScope.of(context).unfocus();
+    final now = DateTime.now();
+    final lastDate = DateTime(now.year, now.month, now.day);
+    final firstDate = DateTime(1901, 1, 1);
+    final existing = GeneDate.parse(f[k] ?? '');
+    var initialDate = existing != null
+        ? DateTime(existing.first.year, existing.first.month, existing.first.day)
+        : lastDate;
+    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
+    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: k == 'birth' ? '选择出生日期（阳历）' : '选择逝世日期（阳历）',
+    );
+    if (picked == null || !mounted) return;
+    final formatted =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      _setFieldText(k, formatted);
+      _syncLunar(k, formatted);
+      changed();
+    });
+  }
+
+  Widget field(String k, String label, {int lines = 1, bool date = false}) {
+    final controller = _controllers[k];
+    return TextFormField(
+      key: k == 'branch' ? ValueKey(branchRevision) : ValueKey(k),
+      controller: controller,
+      initialValue: controller == null ? f[k] : null,
+      minLines: lines,
+      maxLines: lines == 1 ? 1 : null,
+      onChanged: (s) => setState(() {
+        final trimmed = s.trim();
+        final previous = f[k] ?? '';
+        f[k] = trimmed;
+        if (date && trimmed != previous) _syncLunar(k, trimmed);
+        changed();
+      }),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: k.startsWith('lunar')
+            ? (lunarHint(f[k] ?? '').isEmpty
+                ? '数字农历可换算，如 2023-闰02-01；不会覆盖公历'
+                : lunarHint(f[k]!))
+            : null,
+        helperMaxLines: 2,
+        hintText: date ? '1956 或 1956-08 或 1956-08-16' : null,
+        suffixIcon: date
+            ? IconButton(
+                key: ValueKey('${k}Picker'),
+                tooltip: k == 'birth' ? '选择阳历出生日期' : '选择阳历逝世日期',
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: () => _pickDate(k),
+              )
+            : null,
+        border: const OutlineInputBorder(),
+        filled: true,
+        fillColor: Colors.white,
+      ),
+    );
+  }
   Widget choice(String k, String label, List<String> values) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -367,13 +438,13 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
                   section('生卒信息'),
                   choice('state', '生存状态', ['在世', '已故', '未知']),
                   const Text(
-                    '公历可只填年或年月，如 1956、1956-08、1956-08-16',
+                    '可点右侧日历选择阳历，或手填年、年月、年月日；填完整阳历将自动写入农历',
                     style: TextStyle(fontSize: 12, color: pine),
                   ),
-                  field('birth', '出生日期', date: true),
+                  field('birth', '出生日期（阳历）', date: true),
                   calendar('birth'),
                   field('lunarBirth', '农历出生原文（可含时辰）'),
-                  if (dead) field('death', '逝世日期', date: true),
+                  if (dead) field('death', '逝世日期（阳历）', date: true),
                   if (dead) ...[
                     calendar('death'),
                     field('lunarDeath', '农历逝世原文')
@@ -411,6 +482,20 @@ class _Editor extends State<ProfileEditor> with WidgetsBindingObserver {
           ),
         ));
   }
+}
+
+String? solarToLunar(String raw) {
+  final d = GeneDate.parse(raw.trim());
+  if (d == null || d.parts != 3 || d.first.year < 1901 || d.first.year > 2099) {
+    return null;
+  }
+  final t = d.first;
+  final l = Solar.fromYmd(t.year, t.month, t.day).getLunar();
+  final y = l.getYear().toString().padLeft(4, '0');
+  final m = l.getMonth();
+  final month = '${m < 0 ? '闰' : ''}${m.abs().toString().padLeft(2, '0')}';
+  final day = l.getDay().toString().padLeft(2, '0');
+  return '$y-$month-$day';
 }
 
 String lunarHint(String raw) {

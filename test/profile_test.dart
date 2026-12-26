@@ -1,8 +1,11 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiapu/book.dart';
+import 'package:jiapu/calendar.dart';
 import 'package:jiapu/dates.dart';
 import 'package:jiapu/main.dart';
-import 'package:flutter/material.dart';
+import 'package:jiapu/profile.dart';
 
 void main() {
   test('长记录分段保留生僻字', () {
@@ -70,5 +73,186 @@ void main() {
     expect(p.info['bio'], '教书');
     expect(p.info['native'], '长沙');
     expect(p.info['death'], '2000-08');
+  });
+
+  String fieldText(WidgetTester t, String key) => t
+      .widget<EditableText>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .controller
+      .text;
+
+  Future<Map<String, String>?> openEditor(
+    WidgetTester t, {
+    Person? person,
+    Future<void> Function()? interact,
+  }) async {
+    Map<String, String>? result;
+    await t.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await Navigator.push<Map<String, String>>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProfileEditor('编辑资料', person),
+                ),
+              );
+            },
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('打开'));
+    await t.pumpAndSettle();
+    if (interact != null) {
+      await interact();
+    }
+    return result;
+  }
+
+  test('公历转数字农历支持闰月并忽略不完整或超范围日期', () {
+    expect(solarToLunar('2024-02-10'), '2024-01-01');
+    expect(solarToLunar('2024年2月10日'), '2024-01-01');
+    expect(solarToLunar('2023-03-22'), '2023-闰02-01');
+    expect(lunarHint(solarToLunar('2023-03-22')!), '对应公历 2023-03-22');
+    expect(solarToLunar('1956'), isNull);
+    expect(solarToLunar('1956-08'), isNull);
+    expect(solarToLunar('1900-12-31'), isNull);
+    expect(solarToLunar('1900-02-29'), isNull);
+    expect(solarToLunar(''), isNull);
+  });
+
+  testWidgets('选择阳历出生日期后自动写入数字农历并触发纪念日识别', (t) async {
+    final p = Person('陈明', 0)
+      ..info = {'state': '在世', 'birth': '2023-03-01'};
+    final result = await openEditor(
+      t,
+      person: p,
+      interact: () async {
+        final picker = find.byKey(const ValueKey('birthPicker'));
+        await t.ensureVisible(picker);
+        await t.pumpAndSettle();
+        await t.tap(picker);
+        await t.pumpAndSettle();
+        await t.tap(find.text('22'));
+        await t.tap(find.text('确定'));
+        await t.pumpAndSettle();
+        expect(fieldText(t, 'birth'), '2023-03-22');
+        expect(fieldText(t, 'lunarBirth'), '2023-闰02-01');
+        expect(find.text('对应公历 2023-03-22'), findsOneWidget);
+        await t.tap(find.text('保存'));
+        await t.pumpAndSettle();
+      },
+    );
+    expect(result?['birth'], '2023-03-22');
+    expect(result?['lunarBirth'], '2023-闰02-01');
+
+    final b = Book('谱');
+    b.add('陈明', '')..info = {'state': '在世', ...result!};
+    final list = events(b, DateTime(2023, 3, 20));
+    expect(list.single.day, DateTime.utc(2023, 3, 22));
+    expect(list.single.detail, contains('按农历'));
+  });
+
+  testWidgets('手填完整阳历同步农历，不完整日期与初始值不覆盖已有农历', (t) async {
+    final p = Person('陈明', 0)
+      ..info = {
+        'state': '在世',
+        'birth': '2024-02-10',
+        'lunarBirth': '2024-01-01 寅时',
+      };
+    final result = await openEditor(
+      t,
+      person: p,
+      interact: () async {
+        expect(fieldText(t, 'lunarBirth'), '2024-01-01 寅时');
+        final birthField = find.byKey(const ValueKey('birth'));
+        await t.ensureVisible(birthField);
+        await t.pumpAndSettle();
+        await t.enterText(birthField, '1956-08');
+        await t.pumpAndSettle();
+        expect(fieldText(t, 'lunarBirth'), '2024-01-01 寅时');
+
+        await t.enterText(birthField, '2024-02-10');
+        await t.pumpAndSettle();
+        expect(fieldText(t, 'lunarBirth'), '2024-01-01');
+
+        final lunarField = find.byKey(const ValueKey('lunarBirth'));
+        await t.ensureVisible(lunarField);
+        await t.pumpAndSettle();
+        await t.enterText(lunarField, '2024-01-01 辰时');
+        await t.pumpAndSettle();
+
+        await t.tap(find.text('保存'));
+        await t.pumpAndSettle();
+      },
+    );
+    expect(result?['birth'], '2024-02-10');
+    expect(result?['lunarBirth'], '2024-01-01 辰时');
+  });
+
+  testWidgets('已故成员选择和填写阳历逝世日期自动写入农历逝世', (t) async {
+    final p = Person('陈明', 0)
+      ..info = {
+        'state': '已故',
+        'birth': '1950-01-01',
+        'death': '2024-02-01',
+      };
+    final result = await openEditor(
+      t,
+      person: p,
+      interact: () async {
+        final picker = find.byKey(const ValueKey('deathPicker'));
+        await t.ensureVisible(picker);
+        await t.pumpAndSettle();
+        await t.tap(picker);
+        await t.pumpAndSettle();
+        await t.tap(find.text('10'));
+        await t.tap(find.text('确定'));
+        await t.pumpAndSettle();
+        expect(fieldText(t, 'death'), '2024-02-10');
+        expect(fieldText(t, 'lunarDeath'), '2024-01-01');
+
+        final deathField = find.byKey(const ValueKey('death'));
+        await t.ensureVisible(deathField);
+        await t.pumpAndSettle();
+        await t.enterText(deathField, '2023-03-22');
+        await t.pumpAndSettle();
+        expect(fieldText(t, 'lunarDeath'), '2023-闰02-01');
+
+        await t.tap(find.text('保存'));
+        await t.pumpAndSettle();
+      },
+    );
+    expect(result?['death'], '2023-03-22');
+    expect(result?['lunarDeath'], '2023-闰02-01');
+  });
+
+  testWidgets('早于 1901 年的旧公历点击日期选择器安全打开', (t) async {
+    final p = Person('先祖', 0)..info = {'birth': '1880-05-01'};
+    await openEditor(
+      t,
+      person: p,
+      interact: () async {
+        final picker = find.byKey(const ValueKey('birthPicker'));
+        await t.ensureVisible(picker);
+        await t.pumpAndSettle();
+        await t.tap(picker);
+        await t.pumpAndSettle();
+        expect(find.byType(DatePickerDialog), findsOneWidget);
+        await t.tap(find.text('取消'));
+        await t.pumpAndSettle();
+      },
+    );
+    expect(t.takeException(), isNull);
   });
 }
