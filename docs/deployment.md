@@ -155,9 +155,67 @@ JIAPU_PUBLISH_TOKEN=<由 jygyt_web 后台签发的 jyg_pub_... 令牌>
 
 ---
 
-## 6. 迁移、回滚与 CI 门禁
+## 6. 本机一键上传至 GitHub Releases（私钥不出本机）
 
-### 6.1 从旧 Debug 包一次性迁移到正式 Release 包
+正式签名密钥仅保留在本机，不上传到 GitHub Secrets。使用根目录脚本 [publish-github-release.ps1](../publish-github-release.ps1)（原生 Windows PowerShell 5.1 即可运行，无需安装 `gh` CLI）即可将本机已签名的 Release APK 与 `.sha256` 校验文件一键发布到 GitHub Releases。
+
+### 6.1 配置 GitHub Token（一次性）
+
+1. 打开 GitHub：**Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**。
+2. **Repository access** 仅选择当前仓库（如 `jygyt/jiapu-app`）。
+3. **Repository permissions** 仅开启 **Contents: Read and write**。
+4. 将生成的 Token 写入本机 `.env.publish`（已被 `.gitignore` 忽略，严禁提交）：
+
+```env
+JIAPU_GITHUB_TOKEN=github_pat_...
+```
+
+> 也可通过环境变量 `JIAPU_GITHUB_TOKEN` / `GITHUB_TOKEN` / `GH_TOKEN` 或命令行 `-Token` 传入（优先级高于 `.env.publish`）。
+
+### 6.2 常用发布命令
+
+```powershell
+# 1. 预检（校验 APK 清单、正式签名、SHA-256 与 Tag 状态，不改动远端）
+.\publish-github-release.ps1 -DryRun
+
+# 2. 直接上传本机已打好的 release/jiapu-<version>-release.apk 并自动推送 v<version> 标签
+.\publish-github-release.ps1
+
+# 3. 附带 UTF-8 更新说明文件上传（自动附加 APK 体积、SHA-256 与签名证书指纹）
+.\publish-github-release.ps1 -NotesFile .\changelog.txt
+
+# 4. 重新构建正式包并直接发布到 GitHub Releases（一步完成）
+.\publish-github-release.ps1 -Build -NotesFile .\changelog.txt
+
+# 5. 先创建草稿或在已有 Release 上覆盖替换同名附件
+.\publish-github-release.ps1 -Draft
+.\publish-github-release.ps1 -Overwrite
+```
+
+### 6.3 脚本安全校验与参数速查
+
+脚本会在上传前自动执行：
+- 拒绝 `-debug.apk` 以及使用 `CN=Android Debug` 调试证书签名的安装包。
+- 调用 `aapt.exe` 校验包名 `cn.jiapu.jiapu`、`versionName` 与 `versionCode`，调用 `apksigner.bat` 核验正式签名完整性。
+- 生成标准 `sha256sum` 格式校验文件 `jiapu-<version>-release.apk.sha256` 一并上传，并在上传后校验 GitHub 返回的附件大小与摘要一致。
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `-Build` | 关闭 | 先调用 `build-android.ps1 -Mode release` 重新构建再上传 |
+| `-ApkPath` | `release/jiapu-<version>-release.apk` | 指定待上传的正式 Release APK 路径 |
+| `-Tag` / `-Title` | `v<version>` | 自定义 Git 标签与 Release 标题 |
+| `-Notes` / `-NotesFile` | 自动生成 | 发布说明字符串或 UTF-8 文件路径（二选一）；留空时启用 GitHub 自动生成变更列表 |
+| `-Draft` / `-Prerelease` | 关闭 | 标记为草稿或预发布版本 |
+| `-Overwrite` | 关闭 | 若同 Tag 的 Release 已有同名附件，先删旧附件再重新上传 |
+| `-NoPushTag` | 关闭 | 跳过本地打标签与 `git push`（适合仅配合 `-Draft` 或远端已有 Tag） |
+| `-AllowDirty` | 关闭 | 允许工作区有未提交修改时仍在 `HEAD` 上打标签 |
+| `-DryRun` | 关闭 | 仅执行本地校验并打印计划操作，不改 Git 也不请求 GitHub |
+
+---
+
+## 7. 迁移、回滚与 CI 门禁
+
+### 7.1 从旧 Debug 包一次性迁移到正式 Release 包
 
 由于调试签名与正式签名不同，Android 禁止直接覆盖安装：
 1. 在旧版 Debug 应用导出完整备份（`.jiapu` 加密备份或 `.json` 备份）到外部目录。
@@ -165,12 +223,12 @@ JIAPU_PUBLISH_TOKEN=<由 jygyt_web 后台签发的 jyg_pub_... 令牌>
 3. 安装首个正式签名 Release 包并导入备份。
 4. 此后所有同 keystore 签名的 Release 版本均可原地无损覆盖升级。
 
-### 6.2 线上发布紧急回滚
+### 7.2 线上发布紧急回滚
 
 - **暂停推送**：在 `jygyt_web` 后台将异常版本的 `updateEnabled` 关闭（或设为隐藏 `isVisible = false`），客户端下次 `check-update` 会立即回落至上一个可用版本。
 - **修复覆盖**：Android 不允许同包名降级安装，如异常版本已被装机，应递增 `versionCode` 构建修复包并发布（必要时开启 `forceUpdate`）。
 
-### 6.3 持续集成（GitHub Actions）
+### 7.3 持续集成（GitHub Actions）
 
 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 在每次推送 `main` 分支和发起 PR 时自动运行：
 1. `analyze-and-test`：安装 `libsqlite3-dev` → `flutter pub get` → `flutter analyze --no-fatal-infos` → `flutter test --no-pub`

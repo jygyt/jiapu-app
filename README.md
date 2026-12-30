@@ -150,3 +150,20 @@ Copy-Item android/key.properties.example android/key.properties
 ```
 
 `-Publish` 仅允许发布 release 签名包，且默认强制校验 `https://` 地址（仅本地联调 HTTP 时可显式附加 `-AllowHttpUpdate`）。脚本会在上传后校验服务端返回的 `sha256` 与本地 APK 完全一致。
+
+### 4. 一键上传到 GitHub Releases（私钥不出本机）
+
+在 `.env.publish` 中补充 `JIAPU_GITHUB_TOKEN`（GitHub Fine-grained PAT，仅授予本仓库 `Contents: Read and write` 权限），即可运行 [publish-github-release.ps1](./publish-github-release.ps1) 上传正式 APK 与 `.sha256` 校验文件：
+
+```powershell
+# 预检（核验包名、正式签名、SHA-256 与标签状态，不改远端）
+.\publish-github-release.ps1 -DryRun
+
+# 上传本机已构建的 release/jiapu-<version>-release.apk 并推送 v<version> 标签
+.\publish-github-release.ps1
+
+# 重新构建正式包并附带更新说明上传（可选：-Draft、-Prerelease、-Overwrite）
+.\publish-github-release.ps1 -Build -NotesFile .\changelog.txt
+```
+
+更多参数与校验说明见 [docs/deployment.md](./docs/deployment.md)。
