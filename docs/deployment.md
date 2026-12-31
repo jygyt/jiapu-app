@@ -157,7 +157,7 @@ JIAPU_PUBLISH_TOKEN=<由 jygyt_web 后台签发的 jyg_pub_... 令牌>
 
 ## 6. 本机一键上传至 GitHub Releases（私钥不出本机）
 
-正式签名密钥仅保留在本机，不上传到 GitHub Secrets。使用根目录脚本 [publish-github-release.ps1](../publish-github-release.ps1)（原生 Windows PowerShell 5.1 即可运行，无需安装 `gh` CLI）即可将本机已签名的 Release APK 与 `.sha256` 校验文件一键发布到 GitHub Releases。
+正式签名密钥仅保留在本机，不上传到 GitHub Secrets。使用根目录脚本 [publish-github-release.ps1](../publish-github-release.ps1)（原生 Windows PowerShell 5.1 即可运行，无需安装 `gh` CLI）即可将本机已签名的 Release APK 与 `.sha256` 校验文件一键发布到 GitHub Releases。完整分步 SOP、双端协同发版流程与故障排查请参见独立文档 **[GitHub Releases 发版操作指南](./github-release.md)**。
 
 ### 6.1 配置 GitHub Token（一次性）
 

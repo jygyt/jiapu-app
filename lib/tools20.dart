@@ -16,6 +16,22 @@ extension Tools20 on _HomeState {
     });
   }
 
+  Future<void> guapuImport() async {
+    final f = await FilePicker.platform.pickFiles(
+        withData: true,
+        type: FileType.custom,
+        allowedExtensions: ['png', 'pdf']);
+    if (f == null) return;
+    final bytes = f.files.single.bytes;
+    if (bytes == null) throw const FormatException('无法读取所选挂谱文件');
+    final decoded = GuapuCodec.decode(bytes);
+    final b = decoded.library.books.single;
+    if (await confirm(
+        '新增独立族谱「${b.title}」，含 ${b.people.length} 人、${b.links.length} 条关系。\n${b.people.take(10).map((p) => p.name).join("、")}')) {
+      await appendBook(b);
+    }
+  }
+
   Future<void> excelImport() async {
     if (!await confirm(
         '导入第一张工作表，首行需有姓名列。世代用正整数，出生和逝世用文本日期。家长、配偶用姓名，多个以顿号分隔。可用未脱敏的成员表作模板。'))

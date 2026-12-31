@@ -14,9 +14,17 @@ extension Workbench on _HomeState {
 
   Future<void> publish() async {
     final b = book!;
-    final mode = await options(
-        '导出中心', ['族谱长图 PNG', '世系册 PDF', '传统竖排 PDF', '成员表 Excel', '本谱备份 JSON']);
+    final mode = await options('导出中心', [
+      '传统挂谱 PDF',
+      '传统挂谱 PNG',
+      '族谱长图 PNG',
+      '世系册 PDF',
+      '传统竖排 PDF',
+      '成员表 Excel',
+      '本谱备份 JSON',
+    ]);
     if (mode == null) return;
+    final isGuapu = mode.startsWith('传统挂谱');
     final backup = mode.endsWith('JSON');
     final format = backup
         ? 'json'
@@ -26,12 +34,14 @@ extension Workbench on _HomeState {
                 ? 'pdf'
                 : 'png';
     String? paper;
-    if (format == 'pdf') {
+    if (format == 'pdf' && !isGuapu) {
       paper = await options('印刷尺寸', ['A4', 'A3']);
       if (paper == null) return;
     }
     var data = b;
+    String? branchScope;
     bool hide = true;
+    bool showSpouses = false;
     if (!backup) {
       if (b.people.isEmpty) {
         toast('请先添加成员');
@@ -43,10 +53,10 @@ extension Workbench on _HomeState {
             await options('导出范围', ['全部成员', for (final n in branches) '仅 $n']);
         if (scope == null) return;
         if (scope != '全部成员') {
+          branchScope = scope.substring(2);
           data = cloneBook(b);
           final offset = b.offset;
-          data.people
-              .removeWhere((p) => p.info['branch'] != scope.substring(2));
+          data.people.removeWhere((p) => p.info['branch'] != branchScope);
           if (data.people.isEmpty) {
             toast('该房支暂无成员');
             return;
@@ -57,10 +67,81 @@ extension Workbench on _HomeState {
               .removeWhere((e) => !ids.contains(e.$1) || !ids.contains(e.$2));
         }
       }
-      final privacy = await options('隐私选项', ['隐藏在世及状态未知者资料', '包含个人资料']);
-      if (privacy == null) return;
-      hide = privacy.startsWith('隐藏');
+      if (isGuapu) {
+        final spouseChoice =
+            await options('图面配偶', ['不显示配偶（经典垂丝图）', '旁注配偶（小字竖排）']);
+        if (spouseChoice == null) return;
+        showSpouses = spouseChoice.startsWith('旁注');
+        final privacy = await options('隐私与回导选项', [
+          '包含个人资料（内嵌数据，亲友可导回编辑）',
+          '隐藏在世及状态未知者资料（仅查看打印，不内嵌数据）',
+        ]);
+        if (privacy == null) return;
+        hide = privacy.startsWith('隐藏');
+      } else {
+        final privacy = await options('隐私选项', ['隐藏在世及状态未知者资料', '包含个人资料']);
+        if (privacy == null) return;
+        hide = privacy.startsWith('隐藏');
+      }
     }
+
+    if (isGuapu) {
+      final shareNote = hide
+          ? '隐私版仅用于查看与打印，不内嵌可导入数据，以防泄露在世亲属信息。'
+          : format == 'pdf'
+              ? '文件内嵌完整族谱数据，微信可直接转发查看、打印，亲友保存后可导回 App 无损继续编辑。'
+              : '文件内嵌完整族谱数据，亲友可导回 App 继续编辑。微信转发 PNG 时请选择「文件」或「原图」，避免普通图片压缩丢失数据。';
+      if (!await confirm('将导出 ${data.people.length} 人的$mode。\n$shareNote')) {
+        return;
+      }
+
+      Future<Uint8List> buildGuapuBytes({bool stripPhotos = false}) async {
+        String? backupJson;
+        if (!hide) {
+          final payloadBook = prepareGuapuPayloadBook(
+            data,
+            branchScope: branchScope,
+            stripPhotos: stripPhotos,
+          );
+          final singleLib = Library()..books.add(payloadBook);
+          backupJson = widget.store == null
+              ? singleLib.backup()
+              : await widget.store!.exportBackup(singleLib);
+        }
+        final renderer = GuapuRenderer(
+          data,
+          options: GuapuOptions(hide: hide, showSpouses: showSpouses),
+        );
+        return format == 'pdf'
+            ? renderer.renderPdf(backupJson: backupJson)
+            : renderer.renderPng(backupJson: backupJson);
+      }
+
+      Uint8List? bytes;
+      try {
+        await working('正在生成传统挂谱', () async {
+          bytes = await buildGuapuBytes();
+        });
+      } on GuapuPayloadTooLargeException {
+        if (!mounted) return;
+        final fallback = await confirm(
+            '当前族谱包含较多照片，完整内嵌超出挂谱 64 MB 安全上限。\n'
+            '是否改用「轻量可编辑模式」（保留全部文字、生卒、备注与亲属关系，不含照片与头像）导出？\n'
+            '点击取消可改用「导出备份 / 加密备份」迁移完整相册。');
+        if (!fallback) return;
+        await working('正在生成轻量可编辑挂谱', () async {
+          bytes = await buildGuapuBytes(stripPhotos: true);
+        });
+      }
+      if (bytes == null) return;
+      final path = await FilePicker.platform.saveFile(
+          fileName:
+              'jiapu-guapu-${DateTime.now().millisecondsSinceEpoch}.$format',
+          bytes: bytes!);
+      if (path != null) toast('已保存 $mode');
+      return;
+    }
+
     if (!await confirm(backup
         ? '导出本谱全部明文资料，含照片与回收站，请妥善保存。'
         : '将导出 ${data.people.length} 人。隐藏资料时长图不绘制非生亲连线。其他连线和传记仍可能包含个人信息。'))

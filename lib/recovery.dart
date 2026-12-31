@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'book.dart';
 import 'diagnostics.dart';
+import 'guapu_codec.dart';
 import 'vault.dart';
 import 'storage.dart';
 
@@ -61,12 +63,47 @@ Future<String?> passwordDialog(BuildContext context, bool create) async {
               ]));
 }
 
-Future<Library?> pickBackup(BuildContext context) async {
-  final f = await FilePicker.platform.pickFiles(withData: true);
-  if (f == null || !context.mounted) return null;
-  final data = f.files.single.bytes!;
-  if (utf8.decode(data.take(4).toList(), allowMalformed: true) != 'JP02')
-    return Library.parse(utf8.decode(data));
+bool _isCommonPlainImage(Uint8List data) {
+  // JPEG (FF D8 FF) or WebP (RIFF....WEBP)
+  if (data.length >= 3 &&
+      data[0] == 0xFF &&
+      data[1] == 0xD8 &&
+      data[2] == 0xFF) {
+    return true;
+  }
+  if (data.length >= 12 &&
+      data[0] == 0x52 &&
+      data[1] == 0x49 &&
+      data[2] == 0x46 &&
+      data[3] == 0x46 &&
+      data[8] == 0x57 &&
+      data[9] == 0x45 &&
+      data[10] == 0x42 &&
+      data[11] == 0x50) {
+    return true;
+  }
+  return false;
+}
+
+Future<Library?> decodeBackupBytes(BuildContext context, Uint8List data) async {
+  if (GuapuCodec.isGuapuCandidate(data)) {
+    return GuapuCodec.decode(data).library;
+  }
+  if (_isCommonPlainImage(data)) {
+    throw const FormatException(guapuMissingPayloadMessage);
+  }
+  if (utf8.decode(data.take(4).toList(), allowMalformed: true) != 'JP02') {
+    try {
+      return Library.parse(utf8.decode(data));
+    } on FormatException catch (e) {
+      if (e.message.isNotEmpty && RegExp(r'[\u4e00-\u9fff]').hasMatch(e.message)) {
+        rethrow;
+      }
+      throw const FormatException('无法识别该备份文件，请核对文件格式或完整性');
+    } catch (_) {
+      throw const FormatException('无法识别该备份文件，请核对文件格式或完整性');
+    }
+  }
   final pw = await passwordDialog(context, false);
   if (pw == null) return null;
   try {
@@ -74,6 +111,14 @@ Future<Library?> pickBackup(BuildContext context) async {
   } catch (_) {
     throw const FormatException('密码错误或备份损坏');
   }
+}
+
+Future<Library?> pickBackup(BuildContext context) async {
+  final f = await FilePicker.platform.pickFiles(withData: true);
+  if (f == null || !context.mounted) return null;
+  final data = f.files.single.bytes;
+  if (data == null) throw const FormatException('无法读取所选文件');
+  return decodeBackupBytes(context, data);
 }
 
 class Recovery extends StatelessWidget {

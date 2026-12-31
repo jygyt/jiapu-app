@@ -1,7 +1,7 @@
 name: jiapu
 description: 离线家谱
 publish_to: none
-version: 5.0.0+50
+version: 5.1.0+51
 environment:
   sdk: '>=3.5.0 <4.0.0'
 dependencies:

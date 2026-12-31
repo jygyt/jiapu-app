@@ -11,6 +11,8 @@ import 'importer.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show MethodChannel, rootBundle;
 import 'publish.dart';
+import 'guapu.dart';
+import 'guapu_codec.dart';
 import 'records.dart';
 import 'kin.dart';
 import 'relations.dart';

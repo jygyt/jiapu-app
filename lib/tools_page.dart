@@ -156,6 +156,11 @@ extension ToolsPage on _HomeState {
                 subtitle: const Text('使用「导入备份」打开 .jiapu 文件'),
                 onTap: () => task(encrypted)),
             ListTile(
+                leading: const Icon(Icons.account_tree),
+                title: const Text('传统挂谱导入'),
+                subtitle: const Text('从本应用导出的挂谱 PNG / PDF 还原族谱'),
+                onTap: () => task(guapuImport)),
+            ListTile(
                 leading: const Icon(Icons.table_chart_outlined),
                 title: const Text('Excel 导入'),
                 onTap: () => task(excelImport)),
@@ -166,7 +171,7 @@ extension ToolsPage on _HomeState {
             ListTile(
                 leading: const Icon(Icons.print_outlined),
                 title: const Text('导出中心'),
-                subtitle: const Text('高清长图、PDF、Excel 与单谱备份'),
+                subtitle: const Text('传统挂谱、高清长图、PDF、Excel 与单谱备份'),
                 onTap: () => task(publish)),
             ListTile(
                 leading: const Icon(Icons.history),
